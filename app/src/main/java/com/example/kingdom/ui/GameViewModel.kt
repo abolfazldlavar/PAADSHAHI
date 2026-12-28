@@ -695,7 +695,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
 
         val tappedGate = state.buildings.firstOrNull { it.x == gx && it.y == gy && it.faction == Faction.PLAYER && it.type in setOf(BuildingType.GATE, BuildingType.WOOD_GATE) }
-        if (tappedGate != null && !state.isDemolishMode && state.pendingBuildType == null && state.movingBuildingId == null) {
+        if (tappedGate != null && !state.isDemolishMode && !state.isMoveMode && state.pendingBuildType == null && state.movingBuildingId == null) {
             _uiState.update { cur -> cur.copy(buildings = cur.buildings.map { if (it.id == tappedGate.id) it.copy(isOpen = !it.isOpen) else it }) }
             audio.play(SoundEffect.GATE)
             showBanner(if (tappedGate.isOpen) "دروازه بسته شد؛ مسیر عبور مسدود است." else "دروازه باز شد؛ مردم و سربازان می‌توانند عبور کنند.")
