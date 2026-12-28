@@ -68,6 +68,7 @@ import com.example.kingdom.core.BuildingCategory
 import com.example.kingdom.core.BuildingType
 import com.example.kingdom.core.Faction
 import com.example.kingdom.core.FogState
+import com.example.kingdom.core.FormationType
 import com.example.kingdom.core.GameConstants
 import com.example.kingdom.core.TerrainType
 import com.example.kingdom.core.UnitType
@@ -115,6 +116,9 @@ fun StrongholdBottomDock(
     onRecruitUnit: (UnitType) -> Unit,
     onSelectAllArmy: () -> Unit,
     onDeselectAllArmy: () -> Unit,
+    onRetreatArmy: () -> Unit,
+    onPatrolArmy: () -> Unit,
+    onSetFormation: (FormationType) -> Unit,
     onCenterKeep: () -> Unit,
     onCancelBuild: () -> Unit,
     onToggleMoveMode: () -> Unit,
@@ -312,7 +316,29 @@ fun StrongholdBottomDock(
                         }
                     }
 
-                    DockDivider()
+                    if (state.selectedUnitIds.isNotEmpty()) {
+                        DockDivider()
+                        IconTabButton(
+                            desc = "عقب‌نشینی به دژ",
+                            selected = false,
+                            tag = "army_retreat_button",
+                            onClick = onRetreatArmy,
+                        ) { tint -> Text("عقب", color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                        IconTabButton(
+                            desc = "گشت‌زنی خودکار",
+                            selected = false,
+                            tag = "army_patrol_button",
+                            onClick = onPatrolArmy,
+                        ) { tint -> Text("گشت", color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                        for (formation in FormationType.entries) {
+                            IconTabButton(
+                                desc = "آرایش ${formation.titleFa}",
+                                selected = state.selectedFormation == formation,
+                                tag = "army_formation_${formation.name.lowercase()}",
+                                onClick = { onSetFormation(formation) },
+                            ) { tint -> Text(formation.titleFa, color = tint, fontSize = 8.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
 
                     // Move Building & Demolish Building tool icons
                     val moveActive = state.isMoveMode || state.movingBuildingId != null
