@@ -46,7 +46,11 @@ object Pathfinder {
         for (b in buildings) {
             val spec = BuildingCatalog.of(b.type)
             val key = pack(b.x, b.y)
-            val passable = (spec.walkable && b.faction == faction) || (allowWallClimb && key in climbableWalls)
+            val passable = when (b.type) {
+                com.example.kingdom.core.BuildingType.GATE,
+                com.example.kingdom.core.BuildingType.WOOD_GATE -> b.isOpen
+                else -> (spec.walkable && b.faction == faction) || (allowWallClimb && key in climbableWalls)
+            }
             if (!passable) {
                 blocked.add(key)
             }
