@@ -440,11 +440,15 @@ class KingdomSystemsTest {
         val birds = animals.count { it.type == com.example.kingdom.core.AnimalType.BIRD }
         assertEquals(18, birds)
 
+        // A woodcutter must have an actual forest resource in range.
+        tiles[56][14] = tiles[56][14].copy(terrain = TerrainType.FOREST, resourceAmount = 50)
         val woodcutter = BuildingEntity(3, BuildingType.WOODCUTTER, Faction.PLAYER, 13, 56, 140, 140)
         val prod = EconomySystem.productionFor(woodcutter, tiles, emptySet())
         assertNotNull(prod)
         assertEquals(ResourceType.WOOD, prod!!.resource)
         assertEquals(5, prod.amount)
+        val emptyWoodcutter = woodcutter.copy(x = 40, y = 40)
+        assertEquals(null, EconomySystem.productionFor(emptyWoodcutter, tiles, emptySet()))
     }
 }
 
