@@ -59,6 +59,23 @@ class KingdomSystemsTest {
     }
 
     @Test
+    fun quarryRequiresStoneDepositAndProducesStoneForCartBuffer() {
+        val tiles = Array(GameConstants.MAP_SIZE) { y ->
+            Array(GameConstants.MAP_SIZE) { x ->
+                com.example.kingdom.core.TileData(x, y, TerrainType.GRASS)
+            }
+        }
+        tiles[20][21] = tiles[20][21].copy(terrain = TerrainType.STONE_DEPOSIT, resourceAmount = 100)
+        val quarry = BuildingEntity(81, BuildingType.QUARRY, Faction.PLAYER, 20, 20, 220, 220)
+        val output = EconomySystem.productionFor(quarry, tiles, emptySet())
+        assertEquals(ResourceType.STONE, output?.resource)
+        assertTrue("A staffed quarry should generate a transportable stone load", (output?.amount ?: 0) > 0)
+
+        val emptyQuarry = quarry.copy(x = 40, y = 40)
+        assertEquals("Quarry without a nearby stone deposit must not mine", null, EconomySystem.productionFor(emptyQuarry, tiles, emptySet()))
+    }
+
+    @Test
     fun closedGateBlocksPathAndOpenGateAllowsPassage() {
         val tiles = WorldMapGenerator.generate(199L)
         val start = GridPoint(12, 56)
