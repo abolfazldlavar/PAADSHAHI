@@ -16,6 +16,7 @@ import com.example.kingdom.core.BuildingType
 import com.example.kingdom.core.Faction
 import com.example.kingdom.core.FloatingText
 import com.example.kingdom.core.FogState
+import com.example.kingdom.core.FormationType
 import com.example.kingdom.core.GameConstants
 import com.example.kingdom.core.GameMode
 import com.example.kingdom.core.GamePath
@@ -112,6 +113,7 @@ data class GameUiState(
     val selectedBuildCategory: BuildingCategory = BuildingCategory.INDUSTRY,
     val selectedBuildingId: Int? = null,
     val selectedUnitIds: Set<Int> = emptySet(),
+    val selectedFormation: FormationType = FormationType.SQUARE,
     val events: List<KingdomEvent> = emptyList(),
     val techs: List<TechItem> = ProgressionSystem.initialTechs(),
     val quests: List<QuestItem> = ProgressionSystem.initialQuests(),
@@ -791,6 +793,64 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             cur.copy(selectedUnitIds = emptySet(), units = cur.units.map { if (it.selected) it.copy(selected = false) else it })
         }
         showBanner("انتخاب همه نیروها لغو شد.")
+    }
+
+    fun setArmyFormation(formation: FormationType) {
+        _uiState.update { it.copy(selectedFormation = formation) }
+        showBanner("آرایش نیروها: ${formation.titleFa}")
+    }
+
+    fun issueRetreatOrder() {
+        val state = _uiState.value
+        if (state.selectedUnitIds.isEmpty()) return
+        val keep = state.buildings.firstOrNull { it.faction == Faction.PLAYER && BuildingCatalog.isKeep(it.type) }
+        if (keep == null) { showBanner("دژ اصلی برای عقب‌نشینی پیدا نشد."); return }
+        val selected = state.selectedUnitIds.sorted()
+        val maxC = GameConstants.MAP_SIZE - 2
+        val updated = state.units.map { unit ->
+            if (unit.id !in state.selectedUnitIds) unit else {
+                val slot = selected.indexOf(unit.id)
+                val target = GridPoint(
+                    (keep.x + (slot % 3) - 1).coerceIn(2, maxC),
+                    (keep.y + 2 + (slot / 3)).coerceIn(2, maxC),
+                )
+                unit.copy(
+                    path = Pathfinder.findPath(GridPoint(unit.x.toInt(), unit.y.toInt()), target, state.tiles, state.buildings, unit.faction, allowWallClimb = CombatSystem.isInfantry(unit.type)),
+                    order = UnitOrderType.MOVE,
+                    targetUnitId = null,
+                    targetBuildingId = null,
+                    patrolStart = null,
+                    patrolEnd = null,
+                )
+            }
+        }
+        _uiState.update { it.copy(units = updated) }
+        showBanner("فرمان عقب‌نشینی به سوی دژ صادر شد.")
+    }
+
+    fun issuePatrolOrder() {
+        val state = _uiState.value
+        if (state.selectedUnitIds.isEmpty()) return
+        val maxC = GameConstants.MAP_SIZE - 2
+        val selected = state.selectedUnitIds
+        val updated = state.units.map { unit ->
+            if (unit.id !in selected) unit else {
+                val start = GridPoint(unit.x.toInt().coerceIn(2, maxC), unit.y.toInt().coerceIn(2, maxC))
+                val dx = if (start.x + 4 <= maxC) 4 else -4
+                val dy = if (start.y + 3 <= maxC) 3 else -3
+                val end = GridPoint((start.x + dx).coerceIn(2, maxC), (start.y + dy).coerceIn(2, maxC))
+                unit.copy(
+                    path = Pathfinder.findPath(start, end, state.tiles, state.buildings, unit.faction, allowWallClimb = CombatSystem.isInfantry(unit.type)),
+                    order = UnitOrderType.PATROL,
+                    targetUnitId = null,
+                    targetBuildingId = null,
+                    patrolStart = start,
+                    patrolEnd = end,
+                )
+            }
+        }
+        _uiState.update { it.copy(units = updated) }
+        showBanner("گشت‌زنی برای ${selected.size} نیرو فعال شد.")
     }
 
     fun recruitUnit(type: UnitType) {
@@ -1532,9 +1592,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (selected.isEmpty()) return
         audio.play(SoundEffect.CLICK)
         val maxC = GameConstants.MAP_SIZE - 2
-        val updated = state.units.mapIndexed { idx, u ->
+        val orderedIds = selected.sorted()
+        val updated = state.units.map { u ->
             if (u.id in selected) {
-                val offset = GridPoint((gx + (idx % 3) - 1).coerceIn(2, maxC), (gy + ((idx / 3) % 3) - 1).coerceIn(2, maxC))
+                val slot = orderedIds.indexOf(u.id)
+                val offset = when (state.selectedFormation) {
+                    FormationType.LINE -> GridPoint((gx + slot - (orderedIds.size - 1) / 2).coerceIn(2, maxC), gy.coerceIn(2, maxC))
+                    FormationType.WEDGE -> {
+                        val row = (slot + 1) / 2
+                        val side = if (slot % 2 == 1) -row else row
+                        GridPoint((gx + side).coerceIn(2, maxC), (gy + row).coerceIn(2, maxC))
+                    }
+                    FormationType.SQUARE -> GridPoint((gx + (slot % 3) - 1).coerceIn(2, maxC), (gy + (slot / 3) - 1).coerceIn(2, maxC))
+                }
                 u.copy(
                     path = Pathfinder.findPath(
                         GridPoint(u.x.toInt(), u.y.toInt()),
@@ -1547,6 +1617,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     order = UnitOrderType.MOVE,
                     targetUnitId = null,
                     targetBuildingId = null,
+                    patrolStart = null,
+                    patrolEnd = null,
                 )
             } else u
         }
