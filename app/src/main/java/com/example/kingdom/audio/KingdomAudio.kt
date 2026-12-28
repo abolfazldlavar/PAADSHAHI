@@ -1,32 +1,107 @@
 package com.example.kingdom.audio
 
+import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.sin
+import android.media.MediaPlayer
+import android.media.SoundPool
+import com.example.R
 
-enum class SoundEffect { CLICK, BUILD, COIN, SWORD, BOW, HORN, VICTORY, FISH }
+enum class SoundEffect {
+    CLICK,
+    BUILD,
+    COIN,
+    SWORD,
+    BOW,
+    HORN,
+    VICTORY,
+    FISH,
+    CHOP,
+    MINE,
+    HAMMER,
+    CATAPULT,
+    GATE,
+    MARCH,
+    BELL,
+    DEFEAT,
+}
+
+enum class MusicTheme(val titleFa: String, val subtitleFa: String) {
+    PEACE("سپیده‌دم دره", "عود، نی و دف آرام دره سبز"),
+    ROYAL_COURT("تالار پادشاه", "سنتور و چنگ سلطنتی همراه شیپور"),
+    CARAVAN("کاروان بازار", "مقام حجاز، عود شاد و تنبک"),
+    WAR("طبل محاصره", "کوبه‌های سنگین جنگ و شیپور صلیبی"),
+    NIGHT_VIGIL("نگهبانی شبانه", "تک‌نوازی نی در سکوت و نسیم شب"),
+    FINAL_ASSAULT("نبرد سرنوشت", "ریتم ۶/۸ حماسی و دو شیپور نبرد"),
+}
+
+enum class AmbienceTheme(val titleFa: String) {
+    WORLD("نسیم جنگل و پرندگان"),
+    RIVER_MARSH("رودخانه و مرداب قیر"),
+    NIGHT("شب و آواز جیرجیرک‌ها"),
+    CASTLE_LIFE("هیاهوی قلعه و آهنگری"),
+}
 
 /**
- * Lightweight, copyright-free procedural medieval audio engine using Android AudioTrack.
- * Generates warm lute/harp background ambiance and crisp strategy SFX without bloated MP3 assets.
+ * High-fidelity 48kHz stereo medieval audio engine backed by 26 lossless PCM WAV assets in `res/raw/`:
+ * - 6 looping stereo orchestral/Persian-Crusader music movements streamed via MediaPlayer
+ * - 4 looping stereo biome ambience soundscapes streamed via MediaPlayer
+ * - 16 zero-latency polyphonic stereo foley SFX preloaded into SoundPool
  */
-class KingdomAudio {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var musicJob: Job? = null
+class KingdomAudio(private val context: Context? = null) {
+    private val appContext: Context? = context?.applicationContext
+
+    private var musicPlayer: MediaPlayer? = null
+    private var ambiencePlayer: MediaPlayer? = null
+    private var soundPool: SoundPool? = null
+    private val soundIds = mutableMapOf<SoundEffect, Int>()
 
     @Volatile private var sfxEnabled: Boolean = true
     @Volatile private var sfxVolume: Float = 0.8f
     @Volatile private var musicEnabled: Boolean = true
     @Volatile private var musicVolume: Float = 0.45f
+    @Volatile private var currentTheme: MusicTheme = MusicTheme.PEACE
+    @Volatile private var manualThemeOverride: MusicTheme? = null
+    @Volatile private var currentAmbience: AmbienceTheme = AmbienceTheme.WORLD
+    @Volatile private var ambienceActive: Boolean = false
+    @Volatile private var loadedTheme: MusicTheme? = null
+    @Volatile private var loadedAmbience: AmbienceTheme? = null
+
+    init {
+        initSoundPool()
+    }
+
+    private fun initSoundPool() {
+        val ctx = appContext ?: return
+        runCatching {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = SoundPool.Builder()
+                .setMaxStreams(14)
+                .setAudioAttributes(attrs)
+                .build()
+            soundIds[SoundEffect.CLICK] = pool.load(ctx, R.raw.sfx_click, 1)
+            soundIds[SoundEffect.BUILD] = pool.load(ctx, R.raw.sfx_build, 1)
+            soundIds[SoundEffect.COIN] = pool.load(ctx, R.raw.sfx_coin, 1)
+            soundIds[SoundEffect.SWORD] = pool.load(ctx, R.raw.sfx_sword, 1)
+            soundIds[SoundEffect.BOW] = pool.load(ctx, R.raw.sfx_bow, 1)
+            soundIds[SoundEffect.HORN] = pool.load(ctx, R.raw.sfx_horn, 1)
+            soundIds[SoundEffect.VICTORY] = pool.load(ctx, R.raw.sfx_victory, 1)
+            soundIds[SoundEffect.FISH] = pool.load(ctx, R.raw.sfx_fish, 1)
+            soundIds[SoundEffect.CHOP] = pool.load(ctx, R.raw.sfx_chop, 1)
+            soundIds[SoundEffect.MINE] = pool.load(ctx, R.raw.sfx_mine, 1)
+            soundIds[SoundEffect.HAMMER] = pool.load(ctx, R.raw.sfx_hammer, 1)
+            soundIds[SoundEffect.CATAPULT] = pool.load(ctx, R.raw.sfx_catapult, 1)
+            soundIds[SoundEffect.GATE] = pool.load(ctx, R.raw.sfx_gate, 1)
+            soundIds[SoundEffect.MARCH] = pool.load(ctx, R.raw.sfx_march, 1)
+            soundIds[SoundEffect.BELL] = pool.load(ctx, R.raw.sfx_bell, 1)
+            soundIds[SoundEffect.DEFEAT] = pool.load(ctx, R.raw.sfx_defeat, 1)
+            soundPool = pool
+        }
+    }
+
+    fun activeMusicTheme(): MusicTheme = manualThemeOverride ?: currentTheme
 
     fun updateSettings(
         soundEnabled: Boolean,
@@ -38,160 +113,156 @@ class KingdomAudio {
         sfxVolume = sfxVol.coerceIn(0f, 1f)
         musicEnabled = musicOn
         musicVolume = musicVol.coerceIn(0f, 1f)
-        if (musicEnabled && musicVolume > 0.01f) {
-            startMusic()
-        } else {
-            stopMusic()
-        }
+        syncMusicPlayback()
+        syncAmbiencePlayback()
     }
 
-    fun startMusic() {
-        if (musicJob?.isActive == true) return
-        musicJob = scope.launch {
+    fun setMusicTheme(
+        theme: MusicTheme,
+        playWorldAmbience: Boolean,
+        ambienceTheme: AmbienceTheme = AmbienceTheme.WORLD,
+    ) {
+        val themeChanged = theme != currentTheme && manualThemeOverride == null
+        currentTheme = theme
+        ambienceActive = playWorldAmbience
+        val ambChanged = ambienceTheme != currentAmbience
+        currentAmbience = ambienceTheme
+        if (themeChanged) {
+            releaseMusicPlayer()
+        }
+        if (ambChanged) {
+            releaseAmbiencePlayer()
+        }
+        syncMusicPlayback()
+        syncAmbiencePlayback()
+    }
+
+    /** Manually lock a soundtrack movement from the Royal Soundtrack Hall, or pass null for Auto. */
+    fun setManualMusicTrack(theme: MusicTheme?) {
+        if (manualThemeOverride == theme) return
+        manualThemeOverride = theme
+        releaseMusicPlayer()
+        syncMusicPlayback()
+    }
+
+    fun startMusic() = syncMusicPlayback()
+
+    fun stopMusic() {
+        releaseMusicPlayer()
+        releaseAmbiencePlayer()
+    }
+
+    private fun musicResFor(theme: MusicTheme): Int = when (theme) {
+        MusicTheme.PEACE -> R.raw.music_kingdom_peace
+        MusicTheme.ROYAL_COURT -> R.raw.music_royal_court
+        MusicTheme.CARAVAN -> R.raw.music_market_caravan
+        MusicTheme.WAR -> R.raw.music_kingdom_war
+        MusicTheme.NIGHT_VIGIL -> R.raw.music_night_vigil
+        MusicTheme.FINAL_ASSAULT -> R.raw.music_final_assault
+    }
+
+    private fun ambienceResFor(theme: AmbienceTheme): Int = when (theme) {
+        AmbienceTheme.WORLD -> R.raw.ambient_world
+        AmbienceTheme.RIVER_MARSH -> R.raw.ambient_river_marsh
+        AmbienceTheme.NIGHT -> R.raw.ambient_night_cricket
+        AmbienceTheme.CASTLE_LIFE -> R.raw.ambient_bazaar_bustle
+    }
+
+    private fun syncMusicPlayback() {
+        val ctx = appContext ?: return
+        if (!musicEnabled || musicVolume <= 0.01f) {
             runCatching {
-                val sampleRate = 22050
-                val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                ).coerceAtLeast(4096)
-
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(minBuf)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
-
-                track.play()
-                // Original Crusader-inspired medieval Hijaz/Dorian arrangement:
-                // plucked oud arpeggio + soft frame drum (darbuka) + deep bowed drone
-                val oudPhraseA = doubleArrayOf(
-                    293.66, 311.13, 369.99, 392.00, 440.00, 392.00, 369.99, 311.13,
-                    293.66, 369.99, 440.00, 466.16, 440.00, 392.00, 369.99, 293.66,
-                )
-                val oudPhraseB = doubleArrayOf(
-                    440.00, 466.16, 587.33, 466.16, 440.00, 392.00, 369.99, 392.00,
-                    311.13, 369.99, 392.00, 369.99, 311.13, 293.66, 220.00, 293.66,
-                )
-                val bassNotes = doubleArrayOf(146.83, 146.83, 155.56, 146.83, 110.00, 116.54, 146.83, 146.83)
-                val stepDurationSec = 0.40
-                val samplesPerStep = (sampleRate * stepDurationSec).toInt()
-                val buf = ShortArray(samplesPerStep)
-                var step = 0
-
-                while (isActive && musicEnabled) {
-                    val phrase = if ((step / 16) % 2 == 0) oudPhraseA else oudPhraseB
-                    val oudFreq = phrase[step % phrase.size]
-                    val bassFreq = bassNotes[(step / 4) % bassNotes.size]
-                    val accentBeat = step % 4 == 0
-                    val drumDum = step % 8 == 0 || step % 8 == 3
-                    val drumTak = step % 4 == 2 || step % 8 == 6
-                    val vol = (musicVolume * 0.24f).coerceIn(0f, 0.36f)
-
-                    for (i in 0 until samplesPerStep) {
-                        val t = i.toDouble() / sampleRate
-                        // Plucked oud string harmonics with warm body decay
-                        val oudEnv = exp(-t * 5.2) * (1.0 - exp(-t * 140.0))
-                        val oud = sin(2.0 * PI * oudFreq * t) +
-                            0.45 * sin(4.0 * PI * oudFreq * t) +
-                            0.20 * sin(6.0 * PI * oudFreq * t)
-
-                        // Deep bowed string drone
-                        val droneEnv = (if (accentBeat) 0.85 else 0.65) * exp(-t * 0.9)
-                        val drone = 0.38 * sin(2.0 * PI * bassFreq * t) + 0.16 * sin(3.0 * PI * bassFreq * t)
-
-                        // Frame drum (dum & tak) for authentic medieval pulse
-                        var perc = 0.0
-                        if (drumDum) {
-                            val dFreq = 92.0 * exp(-t * 18.0) + 46.0
-                            perc += sin(2.0 * PI * dFreq * t) * exp(-t * 16.0) * 0.55
-                        }
-                        if (drumTak) {
-                            perc += (sin(2.0 * PI * 380.0 * t) + 0.5 * sin(2.0 * PI * 760.0 * t)) * exp(-t * 42.0) * 0.24
-                        }
-
-                        val sample = (oud * oudEnv * 0.85 + drone * droneEnv + perc) * vol
-                        buf[i] = (sample * Short.MAX_VALUE).toInt()
-                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                    }
-                    track.write(buf, 0, buf.size)
-                    step++
+                if (musicPlayer?.isPlaying == true) musicPlayer?.pause()
+            }
+            return
+        }
+        val target = activeMusicTheme()
+        runCatching {
+            if (musicPlayer == null || loadedTheme != target) {
+                releaseMusicPlayer()
+                val mp = MediaPlayer.create(ctx, musicResFor(target)) ?: return
+                mp.isLooping = true
+                mp.setVolume(musicVolume, musicVolume)
+                mp.start()
+                musicPlayer = mp
+                loadedTheme = target
+            } else {
+                musicPlayer?.setVolume(musicVolume, musicVolume)
+                if (musicPlayer?.isPlaying == false) {
+                    musicPlayer?.start()
                 }
-                track.stop()
-                track.release()
             }
         }
     }
 
-    fun stopMusic() {
-        musicJob?.cancel()
-        musicJob = null
+    private fun syncAmbiencePlayback() {
+        val ctx = appContext ?: return
+        if (!ambienceActive || !sfxEnabled || sfxVolume <= 0.01f) {
+            runCatching {
+                if (ambiencePlayer?.isPlaying == true) ambiencePlayer?.pause()
+            }
+            return
+        }
+        runCatching {
+            val ambVol = (sfxVolume * 0.24f).coerceIn(0f, 0.34f)
+            if (ambiencePlayer == null || loadedAmbience != currentAmbience) {
+                releaseAmbiencePlayer()
+                val mp = MediaPlayer.create(ctx, ambienceResFor(currentAmbience)) ?: return
+                mp.isLooping = true
+                mp.setVolume(ambVol, ambVol)
+                mp.start()
+                ambiencePlayer = mp
+                loadedAmbience = currentAmbience
+            } else {
+                ambiencePlayer?.setVolume(ambVol, ambVol)
+                if (ambiencePlayer?.isPlaying == false) {
+                    ambiencePlayer?.start()
+                }
+            }
+        }
     }
 
     fun play(effect: SoundEffect) {
         if (!sfxEnabled || sfxVolume <= 0.01f) return
-        scope.launch {
-            runCatching {
-                val sampleRate = 22050
-                val (durSec, freqs, decay) = when (effect) {
-                    SoundEffect.CLICK -> Triple(0.06, doubleArrayOf(520.0), 30.0)
-                    SoundEffect.BUILD -> Triple(0.18, doubleArrayOf(140.0, 220.0), 14.0)
-                    SoundEffect.COIN -> Triple(0.16, doubleArrayOf(987.0, 1318.0), 16.0)
-                    SoundEffect.FISH -> Triple(0.20, doubleArrayOf(440.0, 660.0), 12.0)
-                    SoundEffect.SWORD -> Triple(0.11, doubleArrayOf(820.0, 410.0), 22.0)
-                    SoundEffect.BOW -> Triple(0.10, doubleArrayOf(320.0, 600.0), 25.0)
-                    SoundEffect.HORN -> Triple(0.55, doubleArrayOf(196.0, 293.66), 3.0)
-                    SoundEffect.VICTORY -> Triple(0.65, doubleArrayOf(293.66, 369.99, 440.0, 587.33), 2.5)
-                }
-                val total = (sampleRate * durSec).toInt()
-                val buf = ShortArray(total)
-                val vol = sfxVolume * 0.25f
-                for (i in 0 until total) {
-                    val t = i.toDouble() / sampleRate
-                    val stepIdx = (i * freqs.size / total).coerceIn(0, freqs.lastIndex)
-                    val f = freqs[stepIdx]
-                    val env = exp(-t * decay)
-                    val w = sin(2.0 * PI * f * t) + 0.3 * sin(4.0 * PI * f * t)
-                    buf[i] = (w * env * vol * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                }
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(buf.size * 2)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-                track.write(buf, 0, buf.size)
-                track.play()
-                Thread.sleep((durSec * 1000).toLong() + 40L)
-                track.release()
+        val pool = soundPool ?: return
+        val id = soundIds[effect] ?: return
+        runCatching {
+            val rate = when (effect) {
+                SoundEffect.CLICK -> 1.0f
+                SoundEffect.SWORD, SoundEffect.CHOP, SoundEffect.MINE, SoundEffect.HAMMER ->
+                    0.93f + (System.nanoTime() and 7) * 0.02f
+                SoundEffect.BOW, SoundEffect.MARCH ->
+                    0.95f + (System.nanoTime() and 7) * 0.015f
+                else -> 1.0f
             }
+            val gain = (sfxVolume * 0.85f).coerceIn(0f, 1f)
+            pool.play(id, gain, gain, 1, 0, rate)
         }
     }
 
+    private fun releaseMusicPlayer() {
+        runCatching {
+            musicPlayer?.stop()
+            musicPlayer?.release()
+        }
+        musicPlayer = null
+        loadedTheme = null
+    }
+
+    private fun releaseAmbiencePlayer() {
+        runCatching {
+            ambiencePlayer?.stop()
+            ambiencePlayer?.release()
+        }
+        ambiencePlayer = null
+        loadedAmbience = null
+    }
+
     fun release() {
-        stopMusic()
+        releaseMusicPlayer()
+        releaseAmbiencePlayer()
+        runCatching { soundPool?.release() }
+        soundPool = null
+        soundIds.clear()
     }
 }

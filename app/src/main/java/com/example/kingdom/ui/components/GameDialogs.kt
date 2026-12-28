@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +17,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
+import com.example.R
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Campaign
@@ -140,6 +147,7 @@ fun PauseDialog(
     onOpenHelp: () -> Unit,
     onReturnMenu: () -> Unit,
     onOpenStore: () -> Unit = {},
+    onOpenGallery: () -> Unit = {},
     showAdBanner: Boolean = false,
 ) {
     KingdomDialogFrame(title = "منوی توقف", onDismiss = onResume) {
@@ -166,20 +174,23 @@ fun PauseDialog(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onOpenGallery, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pause_gallery_button")) {
+                Text("نگارخانه", maxLines = 1)
+            }
             OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text("تنظیمات")
             }
             OutlinedButton(onClick = onOpenHelp, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text("راهنما")
             }
-            OutlinedButton(
-                onClick = onReturnMenu,
-                border = BorderStroke(1.dp, CrimsonBanner),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-                Text("منوی اصلی", maxLines = 1)
-            }
+        }
+        OutlinedButton(
+            onClick = onReturnMenu,
+            border = BorderStroke(1.dp, CrimsonBanner),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text("منوی اصلی", maxLines = 1)
         }
         if (showAdBanner) {
             RemovableAdBanner(onRemoveAdsClick = onOpenStore)
@@ -504,6 +515,22 @@ fun StoryComicDialog(
                         fontWeight = FontWeight.Bold,
                     )
                 }
+
+                // Cinematic painted battle artwork for story chapters
+                val storyArtPreview = if (LocalInspectionMode.current) {
+                    painterResource(R.drawable.img_story_siege_banner_1798453977544)
+                } else null
+                AsyncImage(
+                    model = R.drawable.img_story_siege_banner_1798453977544,
+                    contentDescription = panel.titleFa,
+                    placeholder = storyArtPreview,
+                    error = storyArtPreview,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(118.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
 
                 // Comic speech bubble with speaker emblem
                 Surface(
@@ -1135,10 +1162,24 @@ fun OutcomeDialog(
             border = BorderStroke(2.dp, if (victory) BrightGold else CrimsonBanner),
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val muralRes = if (victory) R.drawable.img_victory_mural_1798453979011 else R.drawable.img_defeat_mural_1798453978966
+                val muralPreview = if (LocalInspectionMode.current) painterResource(muralRes) else null
+                AsyncImage(
+                    model = muralRes,
+                    contentDescription = if (victory) "پیروزی" else "سقوط قلعه",
+                    placeholder = muralPreview,
+                    error = muralPreview,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .heightIn(max = 155.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
                 Text(
                     text = if (victory) "پیروزی بزرگ!" else "سقوط قلعه...",
                     style = MaterialTheme.typography.displaySmall,

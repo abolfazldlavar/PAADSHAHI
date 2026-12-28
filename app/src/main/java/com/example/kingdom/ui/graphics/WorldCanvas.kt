@@ -321,15 +321,29 @@ fun WorldCanvas(
                     }
                 }
 
-                // Draw transparent vertical/surface prop (trees, mountains, rocks, waterfall, marsh pool, flowers)
+                // Draw transparent vertical/surface prop (trees gently sway in highland breeze!)
                 val propSprite = atlas.getTerrainProp(tile.terrain, tile.variant)
                 if (propSprite != null) {
-                    drawImage(
-                        image = propSprite,
-                        dstOffset = IntOffset((cx - propDrawW * 0.5f).roundToInt(), (cy - 34f * z).roundToInt()),
-                        dstSize = IntSize(propDrawW, propDrawH),
-                        filterQuality = FilterQuality.High,
-                    )
+                    if (tile.terrain == TerrainType.FOREST && showParticles) {
+                        val sway = sin(tick * 0.06f + x * 0.9f + y * 0.7f) * 2.2f
+                        withTransform({
+                            rotate(degrees = sway, pivot = Offset(cx, cy + 4f * z))
+                        }) {
+                            drawImage(
+                                image = propSprite,
+                                dstOffset = IntOffset((cx - propDrawW * 0.5f).roundToInt(), (cy - 34f * z).roundToInt()),
+                                dstSize = IntSize(propDrawW, propDrawH),
+                                filterQuality = FilterQuality.High,
+                            )
+                        }
+                    } else {
+                        drawImage(
+                            image = propSprite,
+                            dstOffset = IntOffset((cx - propDrawW * 0.5f).roundToInt(), (cy - 34f * z).roundToInt()),
+                            dstSize = IntSize(propDrawW, propDrawH),
+                            filterQuality = FilterQuality.High,
+                        )
+                    }
                 }
 
                 // Highlight valid deposit / shoreline / pitch marsh tiles when placing restricted buildings
@@ -519,24 +533,58 @@ fun WorldCanvas(
                         drawLine(Color(0xFFF3E2BA), sc - Offset(-sin(angle) * r, cos(angle) * r), sc + Offset(-sin(angle) * r, cos(angle) * r), 2.5f * z)
                     }
 
+                    // Fluttering cloth faction banners atop keeps, towers, gates & barracks
+                    if (bld.isComplete && bld.type in setOf(
+                            BuildingType.KEEP, BuildingType.STONE_KEEP, BuildingType.CITADEL_KEEP,
+                            BuildingType.ROYAL_FORTRESS, BuildingType.WATCHTOWER, BuildingType.ROUND_TOWER,
+                            BuildingType.GATE, BuildingType.BARRACKS,
+                        )
+                    ) {
+                        val poleTop = Offset(cx + 9f * z, cy - 58f * z)
+                        val poleBot = Offset(cx + 9f * z, cy - 39f * z)
+                        drawLine(Color(0xFF4B3725), poleBot, poleTop, strokeWidth = 1.8f * z)
+                        val wave1 = sin(tick * 0.24f + bld.id * 1.1f) * 3.0f * z
+                        val wave2 = cos(tick * 0.29f + bld.id * 0.8f) * 4.2f * z
+                        val bannerColor = when (bld.faction) {
+                            Faction.PLAYER -> Color(0xFF2869A8)
+                            Faction.ENEMY -> Color(0xFFB82B24)
+                            Faction.NEUTRAL -> Color(0xFFBFA054)
+                        }
+                        val bannerPath = Path().apply {
+                            moveTo(poleTop.x, poleTop.y)
+                            quadraticTo(poleTop.x + 7f * z, poleTop.y + wave1, poleTop.x + 15f * z, poleTop.y + 1.5f * z + wave2)
+                            lineTo(poleTop.x + 12f * z, poleTop.y + 5.5f * z + wave2)
+                            lineTo(poleTop.x + 15f * z, poleTop.y + 9.5f * z + wave2)
+                            quadraticTo(poleTop.x + 7f * z, poleTop.y + 9.5f * z + wave1, poleTop.x, poleTop.y + 9.5f * z)
+                            close()
+                        }
+                        drawPath(bannerPath, color = bannerColor)
+                        drawLine(Color(0xFFF3C653), poleTop + Offset(0f, 4.8f * z), poleTop + Offset(12f * z, 5.2f * z + wave2 * 0.7f), strokeWidth = 1.1f * z)
+                    }
+
                     // Rising chimney smoke, glowing fire embers & warm forge/hearth/brazier cinematic glow
                     if (showParticles && bld.isComplete) {
-                        if (bld.type in setOf(BuildingType.BAKERY, BuildingType.BLACKSMITH, BuildingType.CHARCOAL, BuildingType.OIL_SMELTER, BuildingType.BREWERY)) {
-                            for (pIdx in 0..1) {
-                                val sp = (tick * 0.075f + bld.id * 0.3f + pIdx * 0.5f) % 1f
+                        if (bld.type in setOf(
+                                BuildingType.HOUSE, BuildingType.INN, BuildingType.BAKERY,
+                                BuildingType.BLACKSMITH, BuildingType.CHARCOAL, BuildingType.OIL_SMELTER, BuildingType.BREWERY,
+                            )
+                        ) {
+                            val puffs = if (bld.type == BuildingType.HOUSE) 1 else 2
+                            for (pIdx in 0 until puffs) {
+                                val sp = (tick * 0.068f + bld.id * 0.3f + pIdx * 0.45f) % 1f
                                 drawCircle(
-                                    color = Color(0xFFD9D5CF).copy(alpha = (1f - sp) * 0.52f),
-                                    radius = (2.4f + sp * 6.0f) * z,
-                                    center = Offset(cx + 10f * z + sin(sp * 4.5f + pIdx) * 4.5f * z, cy - (34f + sp * 28f) * z),
+                                    color = Color(0xFFE0DDD6).copy(alpha = (1f - sp) * (if (bld.type == BuildingType.HOUSE) 0.34f else 0.56f)),
+                                    radius = (2.4f + sp * 6.8f) * z,
+                                    center = Offset(cx + 10f * z + sin(sp * 4.5f + pIdx) * 5.2f * z + sp * 5f * z, cy - (34f + sp * 32f) * z),
                                 )
                             }
                         }
-                        if (bld.type == BuildingType.BRAZIER || bld.type == BuildingType.OIL_SMELTER || bld.type == BuildingType.BLACKSMITH) {
-                            val flick = sin(tick * 0.5f + bld.id) * 2.5f * z
-                            val glowR = 24f * z + flick
+                        if (bld.type == BuildingType.BRAZIER || bld.type == BuildingType.OIL_SMELTER || bld.type == BuildingType.BLACKSMITH || bld.type == BuildingType.SIEGE_WORKSHOP) {
+                            val flick = sin(tick * 0.5f + bld.id) * 2.8f * z
+                            val glowR = 26f * z + flick
                             drawCircle(
                                 brush = Brush.radialGradient(
-                                    listOf(Color(0x66FFB84D), Color(0x28FF7A1A), Color.Transparent),
+                                    listOf(Color(0x70FFB84D), Color(0x30FF7A1A), Color.Transparent),
                                     center = Offset(cx, cy - 12f * z),
                                     radius = glowR,
                                 ),
@@ -544,29 +592,34 @@ fun WorldCanvas(
                                 center = Offset(cx, cy - 12f * z),
                             )
                             // Rising glowing sparks/embers
-                            for (eIdx in 0..2) {
-                                val ep = (tick * 0.14f + bld.id * 0.23f + eIdx * 0.33f) % 1f
-                                val ex = cx + sin(ep * 8f + eIdx * 2.1f) * 6f * z
-                                val ey = cy - (14f + ep * 30f) * z
+                            for (eIdx in 0..3) {
+                                val ep = (tick * 0.14f + bld.id * 0.23f + eIdx * 0.25f) % 1f
+                                val ex = cx + sin(ep * 8f + eIdx * 2.1f) * 6.5f * z
+                                val ey = cy - (14f + ep * 32f) * z
                                 drawCircle(
-                                    color = Color(0xFFFFD966).copy(alpha = (1f - ep) * 0.9f),
-                                    radius = (1.1f + (1f - ep) * 1.1f) * z,
+                                    color = Color(0xFFFFD966).copy(alpha = (1f - ep) * 0.92f),
+                                    radius = (1.1f + (1f - ep) * 1.2f) * z,
                                     center = Offset(ex, ey),
                                 )
                             }
                         }
-                        if (settings.dayNightEnabled && bld.type in setOf(BuildingType.KEEP, BuildingType.STONE_KEEP, BuildingType.CITADEL_KEEP, BuildingType.ROYAL_FORTRESS, BuildingType.HOUSE, BuildingType.INN, BuildingType.CHURCH, BuildingType.CATHEDRAL)) {
+                        if (settings.dayNightEnabled && bld.type in setOf(
+                                BuildingType.KEEP, BuildingType.STONE_KEEP, BuildingType.CITADEL_KEEP,
+                                BuildingType.ROYAL_FORTRESS, BuildingType.HOUSE, BuildingType.INN,
+                                BuildingType.CHURCH, BuildingType.CATHEDRAL, BuildingType.WATCHTOWER, BuildingType.GATE,
+                            )
+                        ) {
                             val darkness = ((cos((state.stats.timeOfDay - 0.5f) * 2f * PI) * -0.5f + 0.5f).toFloat()).coerceIn(0f, 1f)
-                            if (darkness > 0.12f) {
-                                val lr = (24f + sin(tick * 0.18f + bld.id) * 2f) * z
+                            if (darkness > 0.10f) {
+                                val lr = (28f + sin(tick * 0.21f + bld.id) * 3.2f) * z
                                 drawCircle(
                                     brush = Brush.radialGradient(
-                                        listOf(Color(0xFFFFCA5A).copy(alpha = darkness * 0.36f), Color.Transparent),
-                                        center = Offset(cx, cy - 12f * z),
+                                        listOf(Color(0xFFFFC95C).copy(alpha = darkness * 0.44f), Color(0xFFFF8C26).copy(alpha = darkness * 0.16f), Color.Transparent),
+                                        center = Offset(cx, cy - 14f * z),
                                         radius = lr,
                                     ),
                                     radius = lr,
-                                    center = Offset(cx, cy - 12f * z),
+                                    center = Offset(cx, cy - 14f * z),
                                 )
                             }
                         }
@@ -671,6 +724,38 @@ fun WorldCanvas(
                             )
                         }
 
+                        // Dynamic fluttering faction cape ribbon trailing Commanders, Cavalry & Assassins
+                        if (u.type in setOf(UnitType.COMMANDER, UnitType.CAVALRY, UnitType.HORSE_ARCHER, UnitType.ASSASSIN)) {
+                            val trailDir = if (u.facingLeft) 1f else -1f
+                            val flutter = sin(tick * 0.34f + u.id * 1.3f) * (if (isMoving) 4.2f else 2.0f) * z
+                            val reach = (if (isMoving) 13.5f else 8.5f) * z
+                            val capeColor = when {
+                                u.type == UnitType.ASSASSIN -> Color(0xCC1E1C26)
+                                u.faction == Faction.PLAYER -> Color(0xD8A82920)
+                                u.faction == Faction.ENEMY -> Color(0xD83D224A)
+                                else -> Color(0xD8C7952B)
+                            }
+                            val shoulderY = drawY - (if (isMounted) 22f else 19f) * z + bob
+                            val capePath = Path().apply {
+                                moveTo(uScreen.x - trailDir * 1.5f * z, shoulderY)
+                                quadraticTo(
+                                    uScreen.x + trailDir * reach * 0.55f,
+                                    shoulderY + 2f * z + flutter * 0.6f,
+                                    uScreen.x + trailDir * reach,
+                                    shoulderY + 8.5f * z + flutter,
+                                )
+                                lineTo(uScreen.x + trailDir * reach * 0.65f, shoulderY + 12.2f * z + flutter * 0.7f)
+                                quadraticTo(
+                                    uScreen.x + trailDir * 2.5f * z,
+                                    shoulderY + 10.5f * z,
+                                    uScreen.x - trailDir * 1.5f * z,
+                                    shoulderY + 4.5f * z,
+                                )
+                                close()
+                            }
+                            drawPath(capePath, color = capeColor)
+                        }
+
                         withTransform({
                             translate(left = 0f, top = bob)
                             rotate(degrees = strideTilt, pivot = Offset(uScreen.x, drawY))
@@ -681,6 +766,73 @@ fun WorldCanvas(
                                 dstOffset = IntOffset((uScreen.x - unitDrawW * 0.5f).roundToInt(), (drawY - 30f * z).roundToInt()),
                                 dstSize = IntSize(unitDrawW, unitDrawH),
                                 filterQuality = FilterQuality.High,
+                            )
+                        }
+
+                        // Physical carried resource bundle visually resting on worker shoulder/arms
+                        val carry = u.carryingLabelFa
+                        if (carry != null && u.type == UnitType.WORKER) {
+                            val dir = if (u.facingLeft) -1f else 1f
+                            val bx = uScreen.x + dir * 6.5f * z
+                            val by = drawY - 17.5f * z + bob
+                            when {
+                                carry.contains("چوب") -> {
+                                    // Bundled oak timber logs
+                                    drawRoundRect(Color(0xFF7D4B26), Offset(bx - 6f * z, by - 3f * z), Size(12f * z, 3.6f * z), androidx.compose.ui.geometry.CornerRadius(1.5f * z))
+                                    drawRoundRect(Color(0xFF9E6435), Offset(bx - 5f * z, by - 5.5f * z), Size(11f * z, 3.2f * z), androidx.compose.ui.geometry.CornerRadius(1.5f * z))
+                                    drawLine(Color(0xFFD9B87A), Offset(bx, by - 6f * z), Offset(bx, by + 1f * z), strokeWidth = 1.2f * z)
+                                }
+                                carry.contains("سنگ") -> {
+                                    drawRoundRect(Color(0xFFC9C4BA), Offset(bx - 4.5f * z, by - 4.5f * z), Size(9f * z, 7.5f * z), androidx.compose.ui.geometry.CornerRadius(1.5f * z))
+                                    drawRect(Color(0xFF8C877E), Offset(bx - 4.5f * z, by - 0.5f * z), Size(9f * z, 3.5f * z))
+                                }
+                                carry.contains("آهن") -> {
+                                    drawCircle(Color(0xFF4F5966), radius = 4.6f * z, center = Offset(bx, by - 1f * z))
+                                    drawCircle(Color(0xFFA8B9CC), radius = 1.8f * z, center = Offset(bx - 1.5f * z, by - 2.6f * z))
+                                }
+                                carry.contains("سیب") -> {
+                                    drawCircle(Color(0xFFD93B2F), radius = 3.2f * z, center = Offset(bx - 2f * z, by - 1f * z))
+                                    drawCircle(Color(0xFFE8523A), radius = 3.0f * z, center = Offset(bx + 2f * z, by - 1.5f * z))
+                                    drawCircle(Color(0xFF7D5029), radius = 1.6f * z, center = Offset(bx, by + 1.5f * z))
+                                }
+                                carry.contains("گندم") || carry.contains("نان") -> {
+                                    drawOval(Color(0xFFF2C94C), Offset(bx - 5.5f * z, by - 3.5f * z), Size(11f * z, 6f * z))
+                                }
+                                carry.contains("ماهی") -> {
+                                    drawOval(Color(0xFF7CC6E8), Offset(bx - 5.5f * z, by - 2.5f * z), Size(11f * z, 4.8f * z))
+                                }
+                                carry.contains("قیر") -> {
+                                    drawCircle(Color(0xFF26222B), radius = 4.2f * z, center = Offset(bx, by - 1f * z))
+                                    drawCircle(Color(0x888AA3C4), radius = 1.3f * z, center = Offset(bx - 1.4f * z, by - 2.4f * z))
+                                }
+                            }
+                        }
+
+                        // Subtle metallic glint sheen pulsing on armored knights/soldiers
+                        if (showParticles && u.type in setOf(UnitType.COMMANDER, UnitType.SWORDSMAN, UnitType.CAVALRY, UnitType.PIKEMAN)) {
+                            val glint = sin(tick * 0.16f + u.id * 2.1f)
+                            if (glint > 0.88f) {
+                                val ga = ((glint - 0.88f) / 0.12f) * 0.88f
+                                val gx = uScreen.x + (if (u.facingLeft) -3f else 3f) * z
+                                val gy = drawY - (if (isMounted) 28f else 22f) * z + bob
+                                drawLine(Color.White.copy(alpha = ga), Offset(gx - 3.5f * z, gy), Offset(gx + 3.5f * z, gy), strokeWidth = 1.3f * z)
+                                drawLine(Color.White.copy(alpha = ga), Offset(gx, gy - 3.5f * z), Offset(gx, gy + 3.5f * z), strokeWidth = 1.3f * z)
+                            }
+                        }
+
+                        // Animated melee slash arc & sparks while actively attacking
+                        if (showParticles && u.attackCooldown > 0.35f && CombatSystem.isInfantry(u.type) && u.type != UnitType.ARCHER && u.type != UnitType.CROSSBOWMAN) {
+                            val dir = if (u.facingLeft) -1f else 1f
+                            val sa = ((u.attackCooldown - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                            val arcTopLeft = Offset(uScreen.x + dir * 2f * z - 12f * z, drawY - 26f * z)
+                            drawArc(
+                                color = Color(0xFFFFF6D6).copy(alpha = sa * 0.9f),
+                                startAngle = if (u.facingLeft) 130f else -50f,
+                                sweepAngle = if (u.facingLeft) -110f else 110f,
+                                useCenter = false,
+                                topLeft = arcTopLeft,
+                                size = Size(24f * z, 22f * z),
+                                style = Stroke(width = (3.4f * sa).coerceAtLeast(1f) * z),
                             )
                         }
 
@@ -885,48 +1037,81 @@ fun WorldCanvas(
             val prevY = s.y + (e.y - s.y) * ptPrev - prevArc
             when {
                 p.isBoulder -> {
+                    // Multi-puff trailing stone smoke plume
+                    if (showParticles) {
+                        for (sm in 1..4) {
+                            val ts = (t - sm * 0.045f).coerceAtLeast(0f)
+                            val sa = sin(ts * PI).toFloat() * 75f * z
+                            val sx = s.x + (e.x - s.x) * ts
+                            val sy = s.y + (e.y - s.y) * ts - sa
+                            drawCircle(Color(0x55B5ADA1).copy(alpha = (1f - sm * 0.2f) * 0.45f), radius = (2.8f + sm * 1.4f) * z, center = Offset(sx, sy))
+                        }
+                    }
                     drawLine(Color(0x55B5ADA1), Offset(prevX, prevY), Offset(px, py), strokeWidth = 5f * z)
                     drawCircle(Color(0xFF423E3A), radius = 6.2f * z, center = Offset(px + 0.8f * z, py + 0.8f * z))
                     drawCircle(Color(0xFF8C867E), radius = 5.5f * z, center = Offset(px, py))
                     drawCircle(Color(0xFFCBC4B8), radius = 2.0f * z, center = Offset(px - 1.5f * z, py - 1.8f * z))
                 }
                 p.isFire -> {
+                    // Blazing multi-stage comet trail with embers & dark smoke
+                    if (showParticles) {
+                        for (sm in 1..5) {
+                            val ts = (t - sm * 0.036f).coerceAtLeast(0f)
+                            val sa = sin(ts * PI).toFloat() * 44f * z
+                            val sx = s.x + (e.x - s.x) * ts
+                            val sy = s.y + (e.y - s.y) * ts - sa
+                            val c = if (sm <= 2) Color(0xFFFF8C26) else Color(0xFF4B4036)
+                            drawCircle(c.copy(alpha = (1f - sm * 0.16f) * 0.55f), radius = (2.2f + sm * 1.6f) * z, center = Offset(sx, sy))
+                        }
+                    }
                     drawCircle(
                         brush = Brush.radialGradient(
-                            listOf(Color(0x88FF9E2C), Color.Transparent),
+                            listOf(Color(0x99FF9E2C), Color(0x33FF4D12), Color.Transparent),
                             center = Offset(px, py),
-                            radius = 14f * z,
+                            radius = 18f * z,
                         ),
-                        radius = 14f * z,
+                        radius = 18f * z,
                         center = Offset(px, py),
                     )
-                    drawLine(Color(0x88FF6D1F), Offset(prevX, prevY), Offset(px, py), strokeWidth = 4.2f * z)
-                    drawCircle(Color(0xFFFF7A1A), radius = 4.5f * z, center = Offset(px, py))
-                    drawCircle(Color(0xFFFFEC80), radius = 2.1f * z, center = Offset(px, py))
+                    drawLine(Color(0xAAFF6D1F), Offset(prevX, prevY), Offset(px, py), strokeWidth = 4.6f * z)
+                    drawCircle(Color(0xFFFF7A1A), radius = 4.8f * z, center = Offset(px, py))
+                    drawCircle(Color(0xFFFFEC80), radius = 2.2f * z, center = Offset(px, py))
                 }
                 else -> {
-                    drawLine(Color(0xAA8F6039), Offset(prevX, prevY), Offset(px, py), strokeWidth = 2.0f * z)
+                    drawLine(Color(0xAA8F6039), Offset(prevX, prevY), Offset(px, py), strokeWidth = 2.1f * z)
+                    drawLine(Color(0x99FFFFFF), Offset(prevX, prevY), Offset((prevX + px) * 0.5f, (prevY + py) * 0.5f), strokeWidth = 1.1f * z)
                     drawCircle(Color(0xFFF3E2BA), radius = 2.4f * z, center = Offset(px, py))
                 }
             }
-            // Cinematic impact burst flash & debris shockwave on projectile landing
-            if (showParticles && t >= 0.86f) {
-                val imp = ((t - 0.86f) / 0.14f).coerceIn(0f, 1f)
-                val impR = (if (p.isBoulder) 26f else if (p.isFire) 32f else 12f) * z * imp
+            // Cinematic impact burst flash, flying ember sparks & debris shockwave on landing
+            if (showParticles && t >= 0.85f) {
+                val imp = ((t - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                val impR = (if (p.isBoulder) 28f else if (p.isFire) 36f else 13f) * z * imp
                 val impColor = when {
-                    p.isFire -> Color(0xFFFFA834).copy(alpha = (1f - imp) * 0.85f)
-                    p.isBoulder -> Color(0xFFD9CBB4).copy(alpha = (1f - imp) * 0.78f)
-                    else -> Color(0xFFFFF7D6).copy(alpha = (1f - imp) * 0.85f)
+                    p.isFire -> Color(0xFFFFA834).copy(alpha = (1f - imp) * 0.88f)
+                    p.isBoulder -> Color(0xFFD9CBB4).copy(alpha = (1f - imp) * 0.82f)
+                    else -> Color(0xFFFFF7D6).copy(alpha = (1f - imp) * 0.88f)
                 }
-                drawCircle(color = impColor, radius = impR, center = Offset(e.x, e.y), style = Stroke(width = (3f - imp * 2f) * z))
+                drawCircle(color = impColor, radius = impR, center = Offset(e.x, e.y), style = Stroke(width = (3.4f - imp * 2.2f) * z))
+                if (p.isFire || p.isBoulder) {
+                    val sparks = if (p.isFire) 6 else 4
+                    for (sk in 0 until sparks) {
+                        val ang = sk * (2.0 * PI / sparks) + p.id
+                        val dist = impR * (0.6f + imp * 0.55f)
+                        val sx = e.x + cos(ang).toFloat() * dist
+                        val sy = e.y + sin(ang).toFloat() * dist * 0.65f - imp * 10f * z
+                        val sc = if (p.isFire) Color(0xFFFFD85E) else Color(0xFFB3A99A)
+                        drawCircle(sc.copy(alpha = 1f - imp), radius = (2.2f - imp * 1.1f) * z, center = Offset(sx, sy))
+                    }
+                }
                 if (p.isFire) {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            listOf(Color(0xFFFFE57F).copy(alpha = (1f - imp) * 0.8f), Color.Transparent),
+                            listOf(Color(0xFFFFE57F).copy(alpha = (1f - imp) * 0.88f), Color(0x99FF6D1F).copy(alpha = (1f - imp) * 0.5f), Color.Transparent),
                             center = Offset(e.x, e.y),
-                            radius = impR * 1.25f,
+                            radius = impR * 1.35f,
                         ),
-                        radius = impR * 1.25f,
+                        radius = impR * 1.35f,
                         center = Offset(e.x, e.y),
                     )
                 }
@@ -1063,9 +1248,14 @@ private fun abs(v: Float): Float = kotlin.math.abs(v)
 
 private fun walkFrameFor(phase: Float, active: Boolean): Int {
     if (!active) return 0
-    return when ((phase * 1.45f).toInt() and 3) {
+    return when ((phase * 2.1f).toInt() and 7) {
         1 -> 1
-        3 -> 2
+        2 -> 2
+        3 -> 1
+        4 -> 0
+        5 -> 3
+        6 -> 4
+        7 -> 3
         else -> 0
     }
 }

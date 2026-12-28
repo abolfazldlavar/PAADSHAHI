@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.kingdom.ai.KingdomAi
 import com.example.kingdom.audio.KingdomAudio
+import com.example.kingdom.audio.MusicTheme
 import com.example.kingdom.audio.SoundEffect
 import com.example.kingdom.buildings.BuildingCatalog
 import com.example.kingdom.core.AchievementItem
@@ -79,7 +80,7 @@ import kotlin.math.hypot
 
 enum class AppScreen { MENU, GAME }
 
-enum class ActivePanel { NONE, BUILD, ARMY, INFO, MARKET, TECH, QUESTS, PAUSE, SAVES, SETTINGS, HELP, ADVISOR, LEDGER, ABOUT, STOCKPILE, GRANARY, ARMOURY, KEEP, STORE }
+enum class ActivePanel { NONE, BUILD, ARMY, INFO, MARKET, TECH, QUESTS, PAUSE, SAVES, SETTINGS, HELP, ADVISOR, LEDGER, ABOUT, STOCKPILE, GRANARY, ARMOURY, KEEP, STORE, GALLERY }
 
 data class GameUiState(
     val screen: AppScreen = AppScreen.MENU,
@@ -137,7 +138,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         context = application,
         dao = KingdomDatabase.getInstance(application).saveSlotDao(),
     )
-    private val audio = KingdomAudio()
+    private val audio = KingdomAudio(application)
+
+    private val _selectedMusicTrack = MutableStateFlow<MusicTheme?>(null)
+    val selectedMusicTrack: StateFlow<MusicTheme?> = _selectedMusicTrack.asStateFlow()
+
+    fun activeMusicTrack(): MusicTheme = audio.activeMusicTheme()
+
+    fun selectMusicTrack(theme: MusicTheme?) {
+        audio.play(SoundEffect.CLICK)
+        _selectedMusicTrack.value = theme
+        audio.setManualMusicTrack(theme)
+    }
 
     val saveSummaries: StateFlow<List<SaveSlotSummary>> = saveRepo.saveSummaries
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -169,6 +181,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var bannerTimer = 0f
 
     init {
+        audio.setMusicTheme(MusicTheme.ROYAL_COURT, playWorldAmbience = false)
         viewModelScope.launch {
             settings.collectLatest { s ->
                 audio.updateSettings(s.soundEnabled, s.sfxVolume, s.musicEnabled, s.musicVolume)
@@ -209,11 +222,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         template: MapTemplate = _uiState.value.selectedMap,
         chapterIndex: Int = 0,
     ) {
+        val isPeaceful = mode == GameMode.SANDBOX || mode == GameMode.ECONOMIC || mode == GameMode.PEACE_STORY
+        val theme = when {
+            mode == GameMode.SIEGE -> MusicTheme.FINAL_ASSAULT
+            mode == GameMode.ECONOMIC -> MusicTheme.CARAVAN
+            isPeaceful -> MusicTheme.PEACE
+            else -> MusicTheme.WAR
+        }
+        val amb = when (template) {
+            MapTemplate.RIVER_VALLEY, MapTemplate.TWO_RIVERS, MapTemplate.EMERALD_DELTA,
+            MapTemplate.ROYAL_ISLAND, MapTemplate.TWIN_BRIDGES -> com.example.kingdom.audio.AmbienceTheme.RIVER_MARSH
+            MapTemplate.SAND_CITADEL, MapTemplate.LION_HEART_PASS, MapTemplate.HIGHLAND_CASCADES -> com.example.kingdom.audio.AmbienceTheme.CASTLE_LIFE
+            else -> com.example.kingdom.audio.AmbienceTheme.WORLD
+        }
+        audio.setMusicTheme(theme = theme, playWorldAmbience = true, ambienceTheme = amb)
         audio.play(SoundEffect.HORN)
         val seed = System.currentTimeMillis()
         val tiles = WorldMapGenerator.generate(seed, template)
         val chunks = WorldMapGenerator.buildChunks()
-        val isPeaceful = mode == GameMode.SANDBOX || mode == GameMode.ECONOMIC || mode == GameMode.PEACE_STORY
         nextIdCounter = 100
         elapsedGameSeconds = 0f
         economyTimer = 0f
@@ -359,6 +385,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         audio.play(SoundEffect.CLICK)
         val cur = _uiState.value
         if (cur.hasActiveMatch) {
+            val isPeaceful = cur.selectedMode == GameMode.SANDBOX || cur.selectedMode == GameMode.ECONOMIC || cur.selectedMode == GameMode.PEACE_STORY
+            val theme = when {
+                cur.selectedMode == GameMode.SIEGE -> MusicTheme.FINAL_ASSAULT
+                cur.selectedMode == GameMode.ECONOMIC -> MusicTheme.CARAVAN
+                isPeaceful -> MusicTheme.PEACE
+                else -> MusicTheme.WAR
+            }
+            val amb = when (cur.selectedMap) {
+                MapTemplate.RIVER_VALLEY, MapTemplate.TWO_RIVERS, MapTemplate.EMERALD_DELTA,
+                MapTemplate.ROYAL_ISLAND, MapTemplate.TWIN_BRIDGES -> com.example.kingdom.audio.AmbienceTheme.RIVER_MARSH
+                MapTemplate.SAND_CITADEL, MapTemplate.LION_HEART_PASS, MapTemplate.HIGHLAND_CASCADES -> com.example.kingdom.audio.AmbienceTheme.CASTLE_LIFE
+                else -> com.example.kingdom.audio.AmbienceTheme.WORLD
+            }
+            audio.setMusicTheme(theme, playWorldAmbience = true, ambienceTheme = amb)
             _uiState.update { it.copy(screen = AppScreen.GAME, activePanel = ActivePanel.BUILD) }
             ensureLoopRunning()
         } else {
@@ -371,6 +411,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun returnToMenu() {
         audio.play(SoundEffect.CLICK)
+        audio.setMusicTheme(MusicTheme.ROYAL_COURT, playWorldAmbience = false)
         _uiState.update { it.copy(screen = AppScreen.MENU, activePanel = ActivePanel.NONE) }
     }
 
@@ -1915,7 +1956,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val outcome = when {
             isPeaceful -> MatchOutcome.ONGOING
             combat.enemyKeepDestroyed -> { audio.play(SoundEffect.VICTORY); MatchOutcome.VICTORY }
-            combat.playerKeepDestroyed -> MatchOutcome.DEFEAT
+            combat.playerKeepDestroyed -> { audio.play(SoundEffect.DEFEAT); MatchOutcome.DEFEAT }
             else -> MatchOutcome.ONGOING
         }
 

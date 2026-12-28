@@ -31,18 +31,21 @@ import kotlin.math.sin
  * expressive faces, oak wood grain siege frames, spoked wheels, and feathered wings.
  */
 internal object UnitSpriteRenderer {
-    private const val UNIT_SCALE = 6f
-    private const val ANIMAL_SCALE = 6f
+    private const val UNIT_SCALE = 8f
+    private const val ANIMAL_SCALE = 8f
 
     fun buildUnit(type: UnitType, faction: Faction, facingLeft: Boolean, walkFrame: Int = 0): ImageBitmap {
-        val frame = walkFrame.coerceIn(0, 2)
-        val stride = when (frame) {
-            1 -> 1f
-            2 -> -1f
+        val frame = walkFrame.coerceIn(0, 4)
+        val phase = when (frame) {
+            1 -> 0.55f
+            2 -> 1.0f
+            3 -> -0.55f
+            4 -> -1.0f
             else -> 0f
         }
-        val bobY = if (frame == 0) 0f else -0.6f
-        val wheelRot = frame * 30f
+        val stride = phase
+        val bobY = -kotlin.math.abs(phase) * 0.85f
+        val wheelRot = frame * 22.5f
 
         val bmp = Bitmap.createBitmap((32 * UNIT_SCALE).toInt(), (36 * UNIT_SCALE).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -279,34 +282,55 @@ internal object UnitSpriteRenderer {
         c.drawLine(14.0f, 23.5f, 13.8f + leftSwing, 29.6f - leftLift, strokePaint(0.6f, 0x8818120C.toInt()))
         c.drawLine(18.0f, 23.5f, 18.2f + rightSwing, 29.6f - rightLift, strokePaint(0.6f, 0x8818120C.toInt()))
 
+        // Articulated swinging back arm (behind torso)
+        val armSwingBack = -stride * 2.4f
+        val armSwingFront = stride * 2.4f
+        c.drawLine(11.6f, 14.5f, 9.6f + armSwingBack, 21.8f, strokePaint(2.4f, adjustColor(bodyColor, 0.72f)))
+        c.drawCircle(9.6f + armSwingBack, 22.0f, 1.3f, fillPaint().apply { color = adjustColor(skin, 0.88f) })
+
         // Torso & shoulders with sunlit NW specular gradient
         val torso = RectF(10.8f, 12.6f, 21.2f, 24.4f)
-        p.shader = LinearGradient(torso.left, torso.top, torso.right, torso.bottom, adjustColor(bodyColor, 1.25f), adjustColor(bodyColor, 0.68f), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(torso.left, torso.top, torso.right, torso.bottom, adjustColor(bodyColor, 1.28f), adjustColor(bodyColor, 0.65f), Shader.TileMode.CLAMP)
         c.drawRoundRect(torso, 2.8f, 2.8f, p)
         c.drawRoundRect(torso, 2.8f, 2.8f, strokePaint(0.52f, 0x991C140E.toInt()))
+        // Subtle quilted / plate chest chevron highlight
+        c.drawLine(12.2f, 15.2f, 16.0f, 17.8f, strokePaint(0.65f, 0x55FFFFFF))
+        c.drawLine(19.8f, 15.2f, 16.0f, 17.8f, strokePaint(0.45f, 0x4418100C))
 
-        // Pauldron shoulder armor with crisp specular rim highlight
-        p.shader = RadialGradient(11.6f, 13.4f, 2.5f, intArrayOf(adjustColor(bodyColor, 1.48f), bodyColor, adjustColor(bodyColor, 0.72f)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(12.2f, 14.0f, 2.2f, p)
-        c.drawCircle(19.8f, 14.0f, 2.2f, p)
+        // Pauldron shoulder armor with crisp specular rim highlight & steel rivets
+        p.shader = RadialGradient(11.6f, 13.4f, 2.6f, intArrayOf(adjustColor(bodyColor, 1.52f), bodyColor, adjustColor(bodyColor, 0.7f)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(12.2f, 14.0f, 2.3f, p)
+        c.drawCircle(19.8f, 14.0f, 2.3f, p)
         p.shader = null
-        p.color = 0x88FFFFFF.toInt()
-        c.drawCircle(11.4f, 13.2f, 0.62f, p)
-        c.drawCircle(19.0f, 13.2f, 0.55f, p)
+        p.color = 0x99FFFFFF.toInt()
+        c.drawCircle(11.4f, 13.2f, 0.65f, p)
+        c.drawCircle(19.0f, 13.2f, 0.58f, p)
+        // Brass shoulder rivets
+        p.color = 0xFFF2C94C.toInt()
+        c.drawCircle(12.6f, 15.1f, 0.36f, p)
+        c.drawCircle(19.4f, 15.1f, 0.36f, p)
 
-        // Heraldic surcoat / tabard
+        // Heraldic surcoat / tabard with woven bottom border
         if (tabardColor != null) {
-            p.shader = LinearGradient(13f, 14f, 19f, 24.5f, adjustColor(tabardColor, 1.22f), adjustColor(tabardColor, 0.72f), Shader.TileMode.CLAMP)
+            p.shader = LinearGradient(13f, 14f, 19f, 24.5f, adjustColor(tabardColor, 1.24f), adjustColor(tabardColor, 0.68f), Shader.TileMode.CLAMP)
             c.drawRoundRect(RectF(13.1f, 14.2f, 18.9f, 24.8f), 1.0f, 1.0f, p)
+            c.drawLine(13.4f, 23.6f, 18.6f, 23.6f, strokePaint(0.7f, 0xFFF2C94C.toInt()))
             c.drawRoundRect(RectF(13.1f, 14.2f, 18.9f, 24.8f), 1.0f, 1.0f, strokePaint(0.35f, 0x661C140E))
         }
 
-        // Leather belt & brass buckle
+        // Leather belt, satchel pouch & brass buckle
         p.shader = null
         p.color = 0xFF3E2918.toInt()
         c.drawRect(11.1f, 20.6f, 20.9f, 22.1f, p)
         p.color = 0xFFF2C94C.toInt()
         c.drawRect(15.0f, 20.4f, 17.0f, 22.3f, p)
+        p.color = 0xFF5A3B23.toInt()
+        c.drawRoundRect(RectF(11.4f, 21.8f, 13.4f, 24.0f), 0.6f, 0.6f, p)
+
+        // Articulated swinging front arm & leather bracer
+        c.drawLine(20.4f, 14.5f, 22.0f + armSwingFront, 21.2f, strokePaint(2.5f, adjustColor(bodyColor, 1.12f)))
+        c.drawLine(21.2f + armSwingFront * 0.55f, 18.2f, 22.0f + armSwingFront, 21.2f, strokePaint(1.8f, 0xFF5A3B23.toInt()))
+        c.drawCircle(22.0f + armSwingFront, 21.4f, 1.35f, fillPaint().apply { color = skin })
 
         // Head, face, eyes & headgear
         drawHeadAndFace(c, 16f, 8.8f, 3.8f, skin, helmColor = helmColor, hoodColor = hoodColor, hatColor = hatColor, masked = masked)
@@ -350,10 +374,11 @@ internal object UnitSpriteRenderer {
                 p.shader = LinearGradient(cx - r, cy - r, cx + r, cy, adjustColor(helmColor, 1.38f), adjustColor(helmColor, 0.58f), Shader.TileMode.CLAMP)
                 c.drawPath(hp, p)
                 c.drawPath(hp, strokePaint(0.45f, 0x991E1610.toInt()))
-                // Metallic helmet brow sheen arc
-                c.drawArc(RectF(cx - r + 0.6f, cy - r - 0.1f, cx + r - 0.6f, cy + 0.6f), 205f, 75f, false, strokePaint(0.75f, 0xCCFFFFFF.toInt()))
+                // Metallic helmet brow sheen arc & gold rivet trim
+                c.drawArc(RectF(cx - r + 0.6f, cy - r - 0.1f, cx + r - 0.6f, cy + 0.6f), 205f, 85f, false, strokePaint(0.8f, 0xDDFFFFFF.toInt()))
+                c.drawLine(cx - r - 0.4f, cy - 0.6f, cx + r + 0.4f, cy - 0.6f, strokePaint(0.55f, 0xFFF2C94C.toInt()))
                 // Nose guard bar
-                c.drawLine(cx + 0.1f, cy - 1.2f, cx + 0.1f, cy + 1.5f, strokePaint(0.65f, adjustColor(helmColor, 0.85f)))
+                c.drawLine(cx + 0.1f, cy - 1.2f, cx + 0.1f, cy + 1.6f, strokePaint(0.72f, adjustColor(helmColor, 0.82f)))
             }
             hoodColor != null -> {
                 val hood = Path().apply {
@@ -526,9 +551,17 @@ internal object UnitSpriteRenderer {
         p.shader = LinearGradient(9.8f, 14f, 16.5f, 19.5f, 0xFFD4CEC2.toInt(), 0xFF8C867B.toInt(), Shader.TileMode.CLAMP)
         c.drawRoundRect(RectF(10.0f, 14.2f, 16.4f, 19.6f), 0.9f, 0.9f, p)
         c.drawRoundRect(RectF(10.0f, 14.2f, 16.4f, 19.6f), 0.9f, 0.9f, strokePaint(0.45f, 0x883D3830.toInt()))
+        // Hemp rope bindings holding quarried stone blocks securely
+        val rope = strokePaint(0.58f, 0xFFD4B57E.toInt())
+        c.drawLine(4.5f, 19.5f, 6.8f, 12.8f, rope)
+        c.drawLine(15.2f, 19.5f, 13.0f, 14.0f, rope)
+        c.drawLine(5.5f, 15.2f, 15.0f, 15.6f, rope)
         drawWheel(c, 6.8f, 26.2f, 3.6f, woodDark, wheelRot)
         drawWheel(c, 13.8f, 26.2f, 3.6f, woodDark, wheelRot)
         c.drawLine(17f, 21f, 23f, 19.2f, strokePaint(1.5f, woodDark))
+        // Wooden ox yoke harness
+        c.drawLine(23.2f, 14.4f, 25.0f, 19.2f, strokePaint(1.3f, 0xFF8C5B2D.toInt()))
+        c.drawLine(24.0f, 17.5f, 27.6f, 18.2f, strokePaint(0.7f, 0xFFD4B57E.toInt()))
         // Articulated 4-leg ox gait
         val legDark = 0xFF3E2412.toInt()
         val legLit = 0xFF59351C.toInt()
@@ -579,8 +612,15 @@ internal object UnitSpriteRenderer {
         c.drawPath(neck, p)
         c.drawPath(neck, strokePaint(0.45f, 0x8824160E.toInt()))
         p.shader = null
+        // Heraldic quilted barding caparison with gold fringe trim
         p.color = tunic
-        c.drawRoundRect(RectF(11.5f, 16.8f, 18.8f, 21.2f), 1.5f, 1.5f, p)
+        c.drawRoundRect(RectF(10.0f, 17.0f, 19.8f, 22.8f), 1.6f, 1.6f, p)
+        c.drawLine(10.4f, 22.1f, 19.4f, 22.1f, strokePaint(0.65f, 0xFFF2C94C.toInt()))
+        // Braided flowing horse mane & leather bridle reins
+        val mane = makePath(floatArrayOf(22.4f, 11.4f, 19.5f - kotlin.math.abs(stride), 14.2f, 20.6f, 17.4f, 22.6f, 14.0f))
+        p.color = 0xFF2B1B11.toInt()
+        c.drawPath(mane, p)
+        c.drawLine(26.4f, 15.6f + stride * 0.6f, 18.4f, 16.5f, strokePaint(0.48f, 0xFF3A2416.toInt()))
         val rBody = if (isHorseArcher) tunicLight else metal
         p.shader = LinearGradient(11f, 8.5f, 19f, 18f, adjustColor(rBody, 1.25f), adjustColor(rBody, 0.7f), Shader.TileMode.CLAMP)
         c.drawRoundRect(RectF(11.8f, 8.8f, 18.8f, 18.0f), 2.2f, 2.2f, p)
@@ -601,10 +641,12 @@ internal object UnitSpriteRenderer {
     }
 
     fun buildAnimal(type: AnimalType, facingLeft: Boolean, walkFrame: Int = 0): ImageBitmap {
-        val frame = walkFrame.coerceIn(0, 2)
+        val frame = walkFrame.coerceIn(0, 4)
         val stride = when (frame) {
-            1 -> 1f
-            2 -> -1f
+            1 -> 0.55f
+            2 -> 1.0f
+            3 -> -0.55f
+            4 -> -1.0f
             else -> 0f
         }
         val bmp = Bitmap.createBitmap((24 * ANIMAL_SCALE).toInt(), (24 * ANIMAL_SCALE).toInt(), Bitmap.Config.ARGB_8888)
@@ -689,16 +731,20 @@ internal object UnitSpriteRenderer {
                 c.restore()
             }
             AnimalType.BIRD -> {
-                // True sculpted wing sweep: frame 1 swept UP, frame 0 gliding level, frame 2 swept DOWN
+                // Smooth 5-frame sculpted feathered wing sweep: high up -> mid up -> glide -> mid down -> low down
                 val wingTipY = when (frame) {
-                    1 -> 4.6f
-                    2 -> 17.6f
-                    else -> 9.2f
+                    1 -> 6.4f
+                    2 -> 3.6f
+                    3 -> 14.2f
+                    4 -> 18.2f
+                    else -> 9.4f
                 }
                 val wingArchY = when (frame) {
-                    1 -> 4.2f
-                    2 -> 15.2f
-                    else -> 6.8f
+                    1 -> 5.2f
+                    2 -> 3.2f
+                    3 -> 12.6f
+                    4 -> 15.8f
+                    else -> 7.0f
                 }
                 val leftWing = Path().apply {
                     moveTo(11.8f, 12.6f)

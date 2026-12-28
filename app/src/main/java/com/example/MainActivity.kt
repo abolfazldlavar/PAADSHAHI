@@ -18,6 +18,7 @@ import com.example.kingdom.ui.AppScreen
 import com.example.kingdom.ui.GameViewModel
 import com.example.kingdom.ui.components.AboutGameDialog
 import com.example.kingdom.ui.components.HelpDialog
+import com.example.kingdom.ui.components.RoyalGalleryDialog
 import com.example.kingdom.ui.components.SaveSlotsDialog
 import com.example.kingdom.ui.components.SettingsDialog
 import com.example.kingdom.ui.components.StoreDialog
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
                     val settings by gameViewModel.settings.collectAsStateWithLifecycle()
                     val storeState by gameViewModel.storeState.collectAsStateWithLifecycle()
                     val saves by gameViewModel.saveSummaries.collectAsStateWithLifecycle()
+                    val selectedMusicTrack by gameViewModel.selectedMusicTrack.collectAsStateWithLifecycle()
 
                     when (state.screen) {
                         AppScreen.MENU -> {
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenAbout = { gameViewModel.setPanel(ActivePanel.ABOUT) },
                                 onOpenHelp = { gameViewModel.setPanel(ActivePanel.HELP) },
                                 onOpenStore = { gameViewModel.setPanel(ActivePanel.STORE) },
+                                onOpenGallery = { gameViewModel.setPanel(ActivePanel.GALLERY) },
                                 adsRemoved = storeState.adsRemoved,
                             )
                             when (state.activePanel) {
@@ -83,6 +86,12 @@ class MainActivity : ComponentActivity() {
                                     onStartNativeBilling = gameViewModel::rememberPendingBillingIntent,
                                     onCompletePurchase = gameViewModel::completeStorePurchase,
                                     onClaimVault = gameViewModel::claimVaultRewards,
+                                    onDismiss = gameViewModel::closePanel,
+                                )
+                                ActivePanel.GALLERY -> RoyalGalleryDialog(
+                                    selectedMusicTrack = selectedMusicTrack,
+                                    activeMusicTrack = gameViewModel.activeMusicTrack(),
+                                    onSelectMusicTrack = gameViewModel::selectMusicTrack,
                                     onDismiss = gameViewModel::closePanel,
                                 )
                                 ActivePanel.ABOUT -> AboutGameDialog(onDismiss = gameViewModel::closePanel)

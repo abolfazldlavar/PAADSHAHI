@@ -97,13 +97,13 @@ class PixelArtAtlas(context: Context? = null) {
     }
 
     fun getUnit(type: UnitType, faction: Faction, facingLeft: Boolean, walkFrame: Int = 0): ImageBitmap {
-        val frame = walkFrame.coerceIn(0, 2)
+        val frame = walkFrame.coerceIn(0, 4)
         val key = UnitSpriteKey(type, faction, facingLeft, frame)
         return unitCache.getOrPut(key) { UnitSpriteRenderer.buildUnit(type, faction, facingLeft, frame) }
     }
 
     fun getAnimal(type: AnimalType, facingLeft: Boolean, walkFrame: Int = 0): ImageBitmap {
-        val frame = walkFrame.coerceIn(0, 2)
+        val frame = walkFrame.coerceIn(0, 4)
         val key = AnimalSpriteKey(type, facingLeft, frame)
         return animalCache.getOrPut(key) { UnitSpriteRenderer.buildAnimal(type, facingLeft, frame) }
     }

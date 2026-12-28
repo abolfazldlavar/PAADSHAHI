@@ -10,10 +10,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
+import com.example.R
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -153,6 +160,22 @@ fun StoreDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // Painted royal treasury vault banner
+                    val treasuryPreview = if (LocalInspectionMode.current) {
+                        painterResource(R.drawable.img_store_treasury_1798453980325)
+                    } else null
+                    AsyncImage(
+                        model = R.drawable.img_store_treasury_1798453980325,
+                        contentDescription = "خزانه سلطنتی",
+                        placeholder = treasuryPreview,
+                        error = treasuryPreview,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(86.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+
                     // Gateway switcher + live status badge
                     Surface(
                         color = ObsidianWood.copy(alpha = 0.72f),
