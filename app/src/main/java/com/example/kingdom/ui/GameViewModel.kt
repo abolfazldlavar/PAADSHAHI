@@ -745,8 +745,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (clickedEnemyUnit != null) { issueAttackUnitOrder(clickedEnemyUnit.id); return }
             if (clickedEnemyBuilding != null) { issueAttackBuildingOrder(clickedEnemyBuilding.id); return }
-            if (clickedPlayerUnit != null && clickedPlayerUnit.id !in state.selectedUnitIds) {
-                selectUnits(setOf(clickedPlayerUnit.id))
+            if (clickedPlayerUnit != null) {
+                val nextSelection = if (clickedPlayerUnit.id in state.selectedUnitIds) {
+                    state.selectedUnitIds - clickedPlayerUnit.id
+                } else {
+                    state.selectedUnitIds + clickedPlayerUnit.id
+                }
+                if (nextSelection.isEmpty()) deselectAllUnits() else selectUnits(nextSelection)
                 return
             }
             issueMoveOrder(gx, gy)
