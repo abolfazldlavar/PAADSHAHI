@@ -86,8 +86,10 @@ object EconomySystem {
             }
             BuildingType.QUARRY -> {
                 val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.STONE_DEPOSIT)
-                val amt = ((if (adj) 8 else 4) * lvlMult * ecoBonus).toInt()
-                ProductionOutput(BuildingType.STOCKPILE, "سنگ", amt, resource = ResourceType.STONE)
+                if (adj) {
+                    val amt = (8 * lvlMult * ecoBonus).toInt()
+                    ProductionOutput(BuildingType.STOCKPILE, "سنگ", amt, resource = ResourceType.STONE)
+                } else null
             }
             BuildingType.IRON_MINE -> {
                 val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.IRON_DEPOSIT)
@@ -189,9 +191,11 @@ object EconomySystem {
                 }
                 BuildingType.QUARRY -> {
                     val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.STONE_DEPOSIT)
-                    val amt = ((if (adj) 8 else 4) * lvlMult * ecoBonus).toInt()
-                    stock = stock.add(ResourceType.STONE, amt, storageCap)
-                    floats.add(FloatingText(nextFloatingId(), "+$amt سنگ", b.x.toFloat(), b.y.toFloat(), 1.3f, 1.3f, true))
+                    if (adj) {
+                        val amt = (8 * lvlMult * ecoBonus).toInt()
+                        stock = stock.add(ResourceType.STONE, amt, storageCap)
+                        floats.add(FloatingText(nextFloatingId(), "+$amt سنگ", b.x.toFloat(), b.y.toFloat(), 1.3f, 1.3f, true))
+                    }
                 }
                 BuildingType.IRON_MINE -> {
                     val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.IRON_DEPOSIT)
