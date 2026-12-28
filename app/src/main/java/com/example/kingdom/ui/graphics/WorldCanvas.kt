@@ -538,6 +538,17 @@ fun WorldCanvas(
                         filterQuality = FilterQuality.High,
                     )
 
+                    // Loose stone stock is visible beside the quarry while the ox cart is away.
+                    if (bld.type == BuildingType.QUARRY && bld.quarryStoneBuffer > 0) {
+                        val pileSize = (bld.quarryStoneBuffer / 3).coerceIn(1, 8)
+                        for (stone in 0 until pileSize) {
+                            val sx = cx + ((stone % 4) - 1.5f) * 5.2f * z
+                            val sy = cy + 6f * z - (stone / 4) * 3.2f * z
+                            drawCircle(Color(0xFFC9C4BA), radius = 3.2f * z, center = Offset(sx, sy))
+                            drawCircle(Color(0xFF77736D), radius = 1.1f * z, center = Offset(sx - 1f * z, sy - 1f * z))
+                        }
+                    }
+
                     // Spinning animated windmill sails
                     if (bld.type == BuildingType.WINDMILL && bld.isComplete) {
                         val angle = tick * 0.14f
