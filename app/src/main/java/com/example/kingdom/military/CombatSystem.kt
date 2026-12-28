@@ -92,6 +92,24 @@ object CombatSystem {
                 if (u.order == UnitOrderType.MOVE) u = u.copy(order = UnitOrderType.IDLE)
             }
 
+            // Patrol alternates continuously between its two assigned waypoints.
+            if (u.order == UnitOrderType.PATROL && u.path.isEmpty()) {
+                val patrolStart = u.patrolStart ?: GridPoint(u.x.toInt(), u.y.toInt())
+                val patrolEnd = u.patrolEnd ?: GridPoint((patrolStart.x + 3).coerceIn(2, GameConstants.MAP_SIZE - 2), (patrolStart.y + 2).coerceIn(2, GameConstants.MAP_SIZE - 2))
+                val atEnd = hypot(u.x - (patrolEnd.x + 0.5f), u.y - (patrolEnd.y + 0.5f)) <= 1.1f
+                val nextWaypoint = if (atEnd) patrolStart else patrolEnd
+                val patrolPath = Pathfinder.findPath(
+                    GridPoint(u.x.toInt(), u.y.toInt()),
+                    nextWaypoint,
+                    tiles,
+                    buildingMap.values.toList(),
+                    u.faction,
+                    maxExpansions = 350,
+                    allowWallClimb = isInfantry(u.type),
+                )
+                if (patrolPath.isNotEmpty()) u = u.copy(path = patrolPath, patrolStart = patrolStart, patrolEnd = patrolEnd)
+            }
+
             if (u.type.isCombat) {
                 val isRanged = u.type in setOf(UnitType.ARCHER, UnitType.CROSSBOWMAN, UnitType.HORSE_ARCHER, UnitType.FIRE_THROWER, UnitType.CATAPULT)
                 val onWall = isOnWallOrTower(u, buildingMap.values)
