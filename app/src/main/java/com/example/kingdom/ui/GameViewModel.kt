@@ -16,6 +16,7 @@ import com.example.kingdom.core.BuildingType
 import com.example.kingdom.core.Faction
 import com.example.kingdom.core.FloatingText
 import com.example.kingdom.core.FogState
+import com.example.kingdom.core.FormationType
 import com.example.kingdom.core.GameConstants
 import com.example.kingdom.core.GameMode
 import com.example.kingdom.core.GamePath
@@ -55,6 +56,7 @@ import com.example.kingdom.save.SaveSlotSummary
 import com.example.kingdom.save.SavedBuildingDto
 import com.example.kingdom.save.SavedQuestDto
 import com.example.kingdom.save.SavedUnitDto
+import com.example.kingdom.save.SavedTileDto
 import com.example.kingdom.store.CheatCode
 import com.example.kingdom.store.PaymentGateway
 import com.example.kingdom.store.StoreBillingManager
@@ -62,6 +64,7 @@ import com.example.kingdom.store.StoreCatalog
 import com.example.kingdom.store.StoreReward
 import com.example.kingdom.store.StoreState
 import com.example.kingdom.world.CameraState
+import com.example.kingdom.world.EcologySystem
 import com.example.kingdom.world.IsometricMath
 import com.example.kingdom.world.WorldMapGenerator
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +114,7 @@ data class GameUiState(
     val selectedBuildCategory: BuildingCategory = BuildingCategory.INDUSTRY,
     val selectedBuildingId: Int? = null,
     val selectedUnitIds: Set<Int> = emptySet(),
+    val selectedFormation: FormationType = FormationType.SQUARE,
     val events: List<KingdomEvent> = emptyList(),
     val techs: List<TechItem> = ProgressionSystem.initialTechs(),
     val quests: List<QuestItem> = ProgressionSystem.initialQuests(),
@@ -173,6 +177,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var gameLoopJob: Job? = null
     private var elapsedGameSeconds = 0f
     private var economyTimer = 0f
+    private var ecologyTimer = 0f
+    private var wildlifeRespawnTimer = 0f
     private var aiAmbientTimer = 0f
     private var fogTimer = 0f
     private var autoSaveTimer = 0f
@@ -188,6 +194,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun stopAudioPlayback() = audio.stopMusic()
+
+    fun resumeAudioPlayback() = audio.startMusic()
 
     override fun onCleared() {
         super.onCleared()
@@ -243,6 +253,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nextIdCounter = 100
         elapsedGameSeconds = 0f
         economyTimer = 0f
+        ecologyTimer = 0f
+        wildlifeRespawnTimer = 0f
         aiAmbientTimer = 0f
         fogTimer = 0f
         autoSaveTimer = 0f
@@ -683,6 +695,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (!WorldMapGenerator.isInBounds(gx, gy)) return
         val state = _uiState.value
 
+        val tappedGate = state.buildings.firstOrNull { it.x == gx && it.y == gy && it.faction == Faction.PLAYER && it.type in setOf(BuildingType.GATE, BuildingType.WOOD_GATE) }
+        if (tappedGate != null && !state.isDemolishMode && !state.isMoveMode && state.pendingBuildType == null && state.movingBuildingId == null) {
+            _uiState.update { cur -> cur.copy(buildings = cur.buildings.map { if (it.id == tappedGate.id) it.copy(isOpen = !it.isOpen) else it }) }
+            audio.play(SoundEffect.GATE)
+            showBanner(if (tappedGate.isOpen) "دروازه بسته شد؛ مسیر عبور مسدود است." else "دروازه باز شد؛ مردم و سربازان می‌توانند عبور کنند.")
+            return
+        }
+
         if (state.isDemolishMode) {
             val clicked = state.buildings.firstOrNull { it.x == gx && it.y == gy && it.faction == Faction.PLAYER }
             if (clicked != null) {
@@ -728,8 +748,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (clickedEnemyUnit != null) { issueAttackUnitOrder(clickedEnemyUnit.id); return }
             if (clickedEnemyBuilding != null) { issueAttackBuildingOrder(clickedEnemyBuilding.id); return }
-            if (clickedPlayerUnit != null && clickedPlayerUnit.id !in state.selectedUnitIds) {
-                selectUnits(setOf(clickedPlayerUnit.id))
+            if (clickedPlayerUnit != null) {
+                val nextSelection = if (clickedPlayerUnit.id in state.selectedUnitIds) {
+                    state.selectedUnitIds - clickedPlayerUnit.id
+                } else {
+                    state.selectedUnitIds + clickedPlayerUnit.id
+                }
+                if (nextSelection.isEmpty()) deselectAllUnits() else selectUnits(nextSelection)
                 return
             }
             issueMoveOrder(gx, gy)
@@ -776,6 +801,64 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             cur.copy(selectedUnitIds = emptySet(), units = cur.units.map { if (it.selected) it.copy(selected = false) else it })
         }
         showBanner("انتخاب همه نیروها لغو شد.")
+    }
+
+    fun setArmyFormation(formation: FormationType) {
+        _uiState.update { it.copy(selectedFormation = formation) }
+        showBanner("آرایش نیروها: ${formation.titleFa}")
+    }
+
+    fun issueRetreatOrder() {
+        val state = _uiState.value
+        if (state.selectedUnitIds.isEmpty()) return
+        val keep = state.buildings.firstOrNull { it.faction == Faction.PLAYER && BuildingCatalog.isKeep(it.type) }
+        if (keep == null) { showBanner("دژ اصلی برای عقب‌نشینی پیدا نشد."); return }
+        val selected = state.selectedUnitIds.sorted()
+        val maxC = GameConstants.MAP_SIZE - 2
+        val updated = state.units.map { unit ->
+            if (unit.id !in state.selectedUnitIds) unit else {
+                val slot = selected.indexOf(unit.id)
+                val target = GridPoint(
+                    (keep.x + (slot % 3) - 1).coerceIn(2, maxC),
+                    (keep.y + 2 + (slot / 3)).coerceIn(2, maxC),
+                )
+                unit.copy(
+                    path = Pathfinder.findPath(GridPoint(unit.x.toInt(), unit.y.toInt()), target, state.tiles, state.buildings, unit.faction, allowWallClimb = CombatSystem.isInfantry(unit.type)),
+                    order = UnitOrderType.MOVE,
+                    targetUnitId = null,
+                    targetBuildingId = null,
+                    patrolStart = null,
+                    patrolEnd = null,
+                )
+            }
+        }
+        _uiState.update { it.copy(units = updated) }
+        showBanner("فرمان عقب‌نشینی به سوی دژ صادر شد.")
+    }
+
+    fun issuePatrolOrder() {
+        val state = _uiState.value
+        if (state.selectedUnitIds.isEmpty()) return
+        val maxC = GameConstants.MAP_SIZE - 2
+        val selected = state.selectedUnitIds
+        val updated = state.units.map { unit ->
+            if (unit.id !in selected) unit else {
+                val start = GridPoint(unit.x.toInt().coerceIn(2, maxC), unit.y.toInt().coerceIn(2, maxC))
+                val dx = if (start.x + 4 <= maxC) 4 else -4
+                val dy = if (start.y + 3 <= maxC) 3 else -3
+                val end = GridPoint((start.x + dx).coerceIn(2, maxC), (start.y + dy).coerceIn(2, maxC))
+                unit.copy(
+                    path = Pathfinder.findPath(start, end, state.tiles, state.buildings, unit.faction, allowWallClimb = CombatSystem.isInfantry(unit.type)),
+                    order = UnitOrderType.PATROL,
+                    targetUnitId = null,
+                    targetBuildingId = null,
+                    patrolStart = start,
+                    patrolEnd = end,
+                )
+            }
+        }
+        _uiState.update { it.copy(units = updated) }
+        showBanner("گشت‌زنی برای ${selected.size} نیرو فعال شد.")
     }
 
     fun recruitUnit(type: UnitType) {
@@ -1377,13 +1460,41 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var nextUnits = cur.units
             // Automatically dispatch an ox cart (for QUARRY) or idle worker right away for job buildings
             if (type == BuildingType.QUARRY) {
-                val spawnPos = findFreeAdjacentTile(gx, gy, cur.tiles, cur.buildings + newBuilding)
-                val oxCart = makeUnit(UnitType.OX_CART, Faction.PLAYER, spawnPos.x.toFloat(), spawnPos.y.toFloat()).copy(
+                // A quarry now has a dedicated miner and a separate ox cart hauler.
+                val workerIdx = nextUnits.indexOfFirst {
+                    it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
+                }
+                var assignedWorkerId: Int? = null
+                var workerTile: GridPoint? = null
+                if (workerIdx >= 0) {
+                    val worker = nextUnits[workerIdx]
+                    val site = resolveWorkSite(newBuilding, cur.tiles)
+                    val workerPath = Pathfinder.findPath(
+                        GridPoint(worker.x.toInt(), worker.y.toInt()), site,
+                        cur.tiles, cur.buildings + newBuilding, Faction.PLAYER, maxExpansions = 500,
+                    )
+                    nextUnits = nextUnits.toMutableList().also { list ->
+                        list[workerIdx] = worker.copy(
+                            assignedBuildingId = newBuilding.id,
+                            workerState = WorkerTaskState.WALK_TO_JOB,
+                            workTargetTile = site,
+                            path = workerPath,
+                            order = UnitOrderType.MOVE,
+                        )
+                    }
+                    assignedWorkerId = worker.id
+                    workerTile = GridPoint(worker.x.toInt(), worker.y.toInt())
+                }
+                val cartPos = findFreeAdjacentTile(
+                    gx, gy, cur.tiles, cur.buildings + newBuilding,
+                    exclude = workerTile?.let { setOf(it) } ?: emptySet(),
+                )
+                val cart = makeUnit(UnitType.OX_CART, Faction.PLAYER, cartPos.x.toFloat(), cartPos.y.toFloat()).copy(
                     assignedBuildingId = newBuilding.id,
                     workerState = WorkerTaskState.WALK_TO_JOB,
                 )
-                newBuilding = newBuilding.copy(assignedWorkerId = oxCart.id)
-                nextUnits = nextUnits + oxCart
+                newBuilding = newBuilding.copy(assignedWorkerId = assignedWorkerId, assignedCartId = cart.id)
+                nextUnits = nextUnits + cart
             } else if (spec.workersRequired > 0) {
                 val idleWorkerIdx = nextUnits.indexOfFirst {
                     it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
@@ -1459,7 +1570,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (type == BuildingType.QUARRY) {
-            showBanner("«معدن سنگ» ساخته شد و ارابه گاو سنگ برای حمل سنگ اعزام گردید.")
+            showBanner("«معدن سنگ» ساخته شد؛ کارگر استخراج می‌کند و ارابه سنگ را به انبار می‌رساند.")
         } else if (type == BuildingType.HOUSE) {
             showBanner("«خانه رعیت» ساخته شد و ۲ کارگر آماده به کار اضافه شدند.")
         } else if (spec.workersRequired > 0) {
@@ -1489,9 +1600,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (selected.isEmpty()) return
         audio.play(SoundEffect.CLICK)
         val maxC = GameConstants.MAP_SIZE - 2
-        val updated = state.units.mapIndexed { idx, u ->
+        val orderedIds = selected.sorted()
+        val updated = state.units.map { u ->
             if (u.id in selected) {
-                val offset = GridPoint((gx + (idx % 3) - 1).coerceIn(2, maxC), (gy + ((idx / 3) % 3) - 1).coerceIn(2, maxC))
+                val slot = orderedIds.indexOf(u.id)
+                val offset = when (state.selectedFormation) {
+                    FormationType.LINE -> GridPoint((gx + slot - (orderedIds.size - 1) / 2).coerceIn(2, maxC), gy.coerceIn(2, maxC))
+                    FormationType.WEDGE -> {
+                        val row = (slot + 1) / 2
+                        val side = if (slot % 2 == 1) -row else row
+                        GridPoint((gx + side).coerceIn(2, maxC), (gy + row).coerceIn(2, maxC))
+                    }
+                    FormationType.SQUARE -> GridPoint((gx + (slot % 3) - 1).coerceIn(2, maxC), (gy + (slot / 3) - 1).coerceIn(2, maxC))
+                }
                 u.copy(
                     path = Pathfinder.findPath(
                         GridPoint(u.x.toInt(), u.y.toInt()),
@@ -1504,6 +1625,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     order = UnitOrderType.MOVE,
                     targetUnitId = null,
                     targetBuildingId = null,
+                    patrolStart = null,
+                    patrolEnd = null,
                 )
             } else u
         }
@@ -1652,43 +1775,88 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Clear dead worker references & auto-dispatch idle workers (or ox carts for QUARRY) to unstaffed job buildings
         val aliveIds = units.filter { it.faction == Faction.PLAYER }.map { it.id }.toSet()
         buildings = buildings.map { b ->
-            if (b.assignedWorkerId != null && b.assignedWorkerId !in aliveIds) b.copy(assignedWorkerId = null) else b
+            var cleaned = b
+            if (cleaned.assignedWorkerId != null && cleaned.assignedWorkerId !in aliveIds) cleaned = cleaned.copy(assignedWorkerId = null)
+            if (cleaned.assignedCartId != null && cleaned.assignedCartId !in aliveIds) cleaned = cleaned.copy(assignedCartId = null)
+            cleaned
         }
         val mutableUnits = units.toMutableList()
         buildings = buildings.map { b ->
-            if (b.faction == Faction.PLAYER && BuildingCatalog.of(b.type).workersRequired > 0 && b.assignedWorkerId == null) {
-                if (b.type == BuildingType.QUARRY) {
-                    val spawnPos = findFreeAdjacentTile(b.x, b.y, cur.tiles, buildings)
-                    val oxCart = makeUnit(UnitType.OX_CART, Faction.PLAYER, spawnPos.x.toFloat(), spawnPos.y.toFloat()).copy(
-                        assignedBuildingId = b.id,
-                        workerState = WorkerTaskState.WALK_TO_JOB,
-                    )
-                    mutableUnits.add(oxCart)
-                    b.copy(assignedWorkerId = oxCart.id)
-                } else {
+            if (b.faction == Faction.PLAYER && b.type == BuildingType.QUARRY && b.isComplete) {
+                var updated = b
+                val miner = updated.assignedWorkerId?.let { id -> mutableUnits.firstOrNull { it.id == id && it.type == UnitType.WORKER } }
+                if (miner == null) {
                     val idleIdx = mutableUnits.indexOfFirst {
                         it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
                     }
                     if (idleIdx >= 0) {
                         val w = mutableUnits[idleIdx]
-                        val workSite = resolveWorkSite(b, cur.tiles)
-                        val path = Pathfinder.findPath(
-                            GridPoint(w.x.toInt(), w.y.toInt()),
-                            workSite,
-                            cur.tiles,
-                            buildings,
-                            Faction.PLAYER,
-                            maxExpansions = 400,
-                        )
-                        mutableUnits[idleIdx] = w.copy(
-                            assignedBuildingId = b.id,
-                            workerState = WorkerTaskState.WALK_TO_JOB,
-                            path = path,
-                            order = UnitOrderType.MOVE,
-                        )
-                        b.copy(assignedWorkerId = w.id)
-                    } else b
+                        val site = resolveWorkSite(b, cur.tiles)
+                        val p = Pathfinder.findPath(GridPoint(w.x.toInt(), w.y.toInt()), site, cur.tiles, buildings, Faction.PLAYER, maxExpansions = 450)
+                        mutableUnits[idleIdx] = w.copy(assignedBuildingId = b.id, workerState = WorkerTaskState.WALK_TO_JOB, workTargetTile = site, path = p, order = UnitOrderType.MOVE)
+                        updated = updated.copy(assignedWorkerId = w.id)
+                    } else updated = updated.copy(assignedWorkerId = null)
                 }
+                val existingCart = updated.assignedCartId?.let { id -> mutableUnits.firstOrNull { it.id == id && it.type == UnitType.OX_CART } }
+                    ?: mutableUnits.firstOrNull { it.assignedBuildingId == b.id && it.type == UnitType.OX_CART }
+                    ?: mutableUnits.firstOrNull { it.faction == Faction.PLAYER && it.type == UnitType.OX_CART && it.assignedBuildingId == null }
+                if (existingCart == null) {
+                    val minerNow = updated.assignedWorkerId?.let { id -> mutableUnits.firstOrNull { it.id == id } }
+                    val exclude = minerNow?.let { setOf(GridPoint(it.x.toInt(), it.y.toInt())) } ?: emptySet()
+                    val pos = findFreeAdjacentTile(b.x, b.y, cur.tiles, buildings, exclude)
+                    val cart = makeUnit(UnitType.OX_CART, Faction.PLAYER, pos.x.toFloat(), pos.y.toFloat()).copy(
+                        assignedBuildingId = b.id,
+                        workerState = WorkerTaskState.WALK_TO_JOB,
+                    )
+                    mutableUnits.add(cart)
+                    updated = updated.copy(assignedCartId = cart.id)
+                } else {
+                    if (existingCart.assignedBuildingId != b.id) {
+                        val cartIndex = mutableUnits.indexOfFirst { it.id == existingCart.id }
+                        if (cartIndex >= 0) {
+                            val route = Pathfinder.findPath(
+                                GridPoint(existingCart.x.toInt(), existingCart.y.toInt()),
+                                GridPoint(b.x, b.y),
+                                cur.tiles,
+                                buildings,
+                                Faction.PLAYER,
+                                maxExpansions = 450,
+                            )
+                            mutableUnits[cartIndex] = existingCart.copy(
+                                assignedBuildingId = b.id,
+                                workerState = WorkerTaskState.WALK_TO_JOB,
+                                path = route,
+                                order = UnitOrderType.MOVE,
+                            )
+                        }
+                    }
+                    updated = updated.copy(assignedCartId = existingCart.id)
+                }
+                updated
+            } else if (b.faction == Faction.PLAYER && BuildingCatalog.of(b.type).workersRequired > 0 && b.assignedWorkerId == null) {
+                val idleIdx = mutableUnits.indexOfFirst {
+                    it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
+                }
+                if (idleIdx >= 0) {
+                    val w = mutableUnits[idleIdx]
+                    val workSite = resolveWorkSite(b, cur.tiles)
+                    val path = Pathfinder.findPath(
+                        GridPoint(w.x.toInt(), w.y.toInt()),
+                        workSite,
+                        cur.tiles,
+                        buildings,
+                        Faction.PLAYER,
+                        maxExpansions = 400,
+                    )
+                    mutableUnits[idleIdx] = w.copy(
+                        assignedBuildingId = b.id,
+                        workerState = WorkerTaskState.WALK_TO_JOB,
+                        workTargetTile = workSite,
+                        path = path,
+                        order = UnitOrderType.MOVE,
+                    )
+                    b.copy(assignedWorkerId = w.id)
+                } else b
             } else b
         }
 
@@ -1709,6 +1877,59 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 .filter { it.type == targetWarehouseType }
                 .minByOrNull { hypot((it.x - job.x).toFloat(), (it.y - job.y).toFloat()) }
                 ?: continue
+
+            // The ox cart does not mine: it waits at the quarry, collects the miner's stockpile,
+            // and visibly transports stone to the nearest resource warehouse.
+            if (job.type == BuildingType.QUARRY && u.type == UnitType.OX_CART) {
+                val mineDistance = hypot(u.x - (job.x + 0.5f), u.y - (job.y + 0.5f))
+                when (u.workerState) {
+                    WorkerTaskState.IDLE, WorkerTaskState.WALK_TO_JOB, WorkerTaskState.WORKING -> {
+                        val liveQuarry = buildings.firstOrNull { it.id == job.id } ?: job
+                        if (mineDistance <= 1.7f && liveQuarry.quarryStoneBuffer > 0) {
+                            audio.play(SoundEffect.MARCH)
+                            val load = liveQuarry.quarryStoneBuffer.coerceAtMost(18)
+                            buildings = buildings.map { if (it.id == job.id) it.copy(quarryStoneBuffer = it.quarryStoneBuffer - load) else it }
+                            val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(warehouse.x, warehouse.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
+                            mutableUnits[i] = u.copy(
+                                workerState = WorkerTaskState.CARRY_TO_WAREHOUSE,
+                                workTimer = 0f,
+                                carryingLabelFa = "+$load سنگ",
+                                carryingResource = ResourceType.STONE,
+                                carryingAmount = load,
+                                path = route,
+                                order = UnitOrderType.MOVE,
+                            )
+                        } else if (mineDistance <= 1.7f) {
+                            mutableUnits[i] = u.copy(workerState = WorkerTaskState.WORKING, workTimer = 0.9f, path = emptyList(), order = UnitOrderType.IDLE)
+                        } else if (u.path.isEmpty()) {
+                            val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(job.x, job.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
+                            mutableUnits[i] = u.copy(workerState = WorkerTaskState.WALK_TO_JOB, path = route, order = UnitOrderType.MOVE)
+                        } else if (u.workerState == WorkerTaskState.WORKING) {
+                            mutableUnits[i] = u.copy(workTimer = (u.workTimer - dt).coerceAtLeast(0f))
+                        }
+                    }
+                    WorkerTaskState.CARRY_TO_WAREHOUSE -> {
+                        val distance = hypot(u.x - (warehouse.x + 0.5f), u.y - (warehouse.y + 0.5f))
+                        if (distance <= 1.7f) {
+                            resources = resources.add(ResourceType.STONE, u.carryingAmount, storageCap)
+                            if (settings.value.showFloatingNumbers) floats.add(FloatingText(nextId(), u.carryingLabelFa ?: "+سنگ", warehouse.x + 0.5f, warehouse.y + 0.3f, 1.4f, 1.4f, true))
+                            val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(job.x, job.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
+                            mutableUnits[i] = u.copy(
+                                workerState = WorkerTaskState.WALK_TO_JOB,
+                                carryingLabelFa = null,
+                                carryingResource = null,
+                                carryingAmount = 0,
+                                path = route,
+                                order = UnitOrderType.MOVE,
+                            )
+                        } else if (u.path.isEmpty()) {
+                            val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(warehouse.x, warehouse.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
+                            mutableUnits[i] = u.copy(path = route, order = UnitOrderType.MOVE)
+                        }
+                    }
+                }
+                continue
+            }
 
             val workSite = u.workTargetTile?.takeIf { pt ->
                 job.type != BuildingType.WOODCUTTER || currentTiles.getOrNull(pt.y)?.getOrNull(pt.x)?.terrain == TerrainType.FOREST
@@ -1757,7 +1978,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 val rem = t.resourceAmount - 50
                                 currentTiles[cutTile.y][cutTile.x] = if (rem <= 0) {
                                     felledTree = true
-                                    t.copy(terrain = TerrainType.GRASS, variant = 0, resourceAmount = 0)
+                                    t.copy(terrain = TerrainType.GRASS, variant = 0, resourceAmount = 0, regrowthTimerSeconds = 85f)
                                 } else {
                                     t.copy(resourceAmount = rem)
                                 }
@@ -1776,7 +1997,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                     resource = ResourceType.WOOD,
                                 )
                             } else null
-                        if (prod != null) {
+                        if (job.type == BuildingType.QUARRY && u.type == UnitType.WORKER && prod?.resource == ResourceType.STONE) {
+                            audio.play(SoundEffect.MINE)
+                            // Miner fills the quarry buffer; only the assigned ox cart may transport it.
+                            buildings = buildings.map {
+                                if (it.id == job.id) it.copy(quarryStoneBuffer = (it.quarryStoneBuffer + prod.amount).coerceAtMost(90)) else it
+                            }
+                            mutableUnits[i] = u.copy(
+                                workerState = WorkerTaskState.WORKING,
+                                workTimer = 3.2f,
+                                workTargetTile = workSite,
+                                path = emptyList(),
+                                order = UnitOrderType.IDLE,
+                            )
+                        } else if (prod != null) {
                             val pathToWh = Pathfinder.findPath(
                                 GridPoint(u.x.toInt(), u.y.toInt()),
                                 GridPoint(warehouse.x, warehouse.y),
@@ -1907,7 +2141,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val animals = KingdomAi.updateWildlife(dt, cur.animals, cur.tiles)
+        var animals = KingdomAi.updateWildlife(dt, cur.animals, currentTiles)
+        wildlifeRespawnTimer += dt
+        if (wildlifeRespawnTimer >= 48f) {
+            wildlifeRespawnTimer = 0f
+            animals = EcologySystem.replenishWildlife(animals, currentTiles, ::nextId, cur.mapSeed + cur.renderTick)
+        }
+        ecologyTimer += dt
+        if (ecologyTimer >= 1f) {
+            val nextEcologyTiles = EcologySystem.advanceForestRegrowth(currentTiles, buildings, ecologyTimer, units)
+            if (nextEcologyTiles !== currentTiles) {
+                currentTiles = nextEcologyTiles
+                tilesMutated = true
+            }
+            ecologyTimer = 0f
+        }
 
         var storyPanel = cur.storyPanel
         var storyChapter = cur.storyChapterIndex
@@ -2080,6 +2328,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         for (y in state.tiles.indices) for (x in state.tiles[y].indices) {
             if (state.tiles[y][x].fog != FogState.UNEXPLORED) explored.add(y * GameConstants.MAP_SIZE + x)
         }
+        val originalTiles = WorldMapGenerator.generate(state.mapSeed, state.selectedMap)
+        val changedTiles = buildList {
+            for (y in state.tiles.indices) for (x in state.tiles[y].indices) {
+                val current = state.tiles[y][x]
+                val original = originalTiles[y][x]
+                if (current.terrain != original.terrain || current.variant != original.variant ||
+                    current.resourceAmount != original.resourceAmount || current.regrowthTimerSeconds > 0f) {
+                    add(SavedTileDto(x, y, current.terrain.name, current.variant, current.resourceAmount, current.regrowthTimerSeconds))
+                }
+            }
+        }
         return KingdomSaveDto(
             schemaVersion = GameConstants.SAVE_SCHEMA_VERSION,
             mapSeed = state.mapSeed,
@@ -2104,9 +2363,41 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             unlockedTechIds = state.unlockedTechIds.toList(),
             unlockedAchievementIds = state.achievements.filter { it.unlocked }.map { it.id },
             quests = state.quests.map { SavedQuestDto(it.id, it.current, it.completed, it.claimed) },
-            buildings = state.buildings.map { SavedBuildingDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress) },
-            units = state.units.map { SavedUnitDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp) },
+            buildings = state.buildings.map {
+                SavedBuildingDto(
+                    id = it.id, type = it.type.name, faction = it.faction.name,
+                    x = it.x, y = it.y, hp = it.hp, maxHp = it.maxHp,
+                    level = it.level, buildProgress = it.buildProgress,
+                    assignedWorkerId = it.assignedWorkerId,
+                    assignedCartId = it.assignedCartId,
+                    quarryStoneBuffer = it.quarryStoneBuffer,
+                    isOpen = it.isOpen,
+                )
+            },
+            units = state.units.map {
+                SavedUnitDto(
+                    id = it.id, type = it.type.name, faction = it.faction.name,
+                    x = it.x, y = it.y, hp = it.hp, maxHp = it.maxHp,
+                    assignedBuildingId = it.assignedBuildingId,
+                    workerState = it.workerState.name,
+                    workTimer = it.workTimer,
+                    order = it.order.name,
+                    targetUnitId = it.targetUnitId,
+                    targetBuildingId = it.targetBuildingId,
+                    carryingLabelFa = it.carryingLabelFa,
+                    carryingResource = it.carryingResource?.name,
+                    carryingWeapon = it.carryingWeapon,
+                    carryingAmount = it.carryingAmount,
+                    workTargetX = it.workTargetTile?.x,
+                    workTargetY = it.workTargetTile?.y,
+                    patrolStartX = it.patrolStart?.x,
+                    patrolStartY = it.patrolStart?.y,
+                    patrolEndX = it.patrolEnd?.x,
+                    patrolEndY = it.patrolEnd?.y,
+                )
+            },
             exploredCoords = explored,
+            changedTiles = changedTiles,
         )
     }
 
@@ -2114,16 +2405,56 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val mode = runCatching { GameMode.valueOf(dto.gameMode) }.getOrDefault(GameMode.WAR)
         val template = runCatching { MapTemplate.valueOf(dto.mapTemplate) }.getOrDefault(MapTemplate.RIVER_VALLEY)
         val baseTiles = WorldMapGenerator.generate(dto.mapSeed, template)
+        for (saved in dto.changedTiles) {
+            if (WorldMapGenerator.isInBounds(saved.x, saved.y)) {
+                val fallbackTerrain = baseTiles[saved.y][saved.x].terrain
+                val terrain = runCatching { TerrainType.valueOf(saved.terrain) }.getOrDefault(fallbackTerrain)
+                baseTiles[saved.y][saved.x] = baseTiles[saved.y][saved.x].copy(
+                    terrain = terrain,
+                    variant = saved.variant,
+                    resourceAmount = saved.resourceAmount,
+                    regrowthTimerSeconds = saved.regrowthTimerSeconds,
+                )
+            }
+        }
         for (packed in dto.exploredCoords) {
             val y = packed / GameConstants.MAP_SIZE
             val x = packed % GameConstants.MAP_SIZE
             if (WorldMapGenerator.isInBounds(x, y)) baseTiles[y][x] = baseTiles[y][x].copy(fog = FogState.SHROUDED)
         }
         val buildings = dto.buildings.map {
-            BuildingEntity(it.id, runCatching { BuildingType.valueOf(it.type) }.getOrDefault(BuildingType.HOUSE), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress)
+            BuildingEntity(
+                id = it.id,
+                type = runCatching { BuildingType.valueOf(it.type) }.getOrDefault(BuildingType.HOUSE),
+                faction = runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER),
+                x = it.x, y = it.y, hp = it.hp, maxHp = it.maxHp,
+                level = it.level, buildProgress = it.buildProgress,
+                assignedWorkerId = it.assignedWorkerId,
+                assignedCartId = it.assignedCartId,
+                quarryStoneBuffer = it.quarryStoneBuffer,
+                isOpen = it.isOpen,
+            )
         }
         val units = dto.units.map {
-            UnitEntity(it.id, runCatching { UnitType.valueOf(it.type) }.getOrDefault(UnitType.SWORDSMAN), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp)
+            UnitEntity(
+                id = it.id,
+                type = runCatching { UnitType.valueOf(it.type) }.getOrDefault(UnitType.SWORDSMAN),
+                faction = runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER),
+                x = it.x, y = it.y, hp = it.hp, maxHp = it.maxHp,
+                assignedBuildingId = it.assignedBuildingId,
+                workerState = runCatching { WorkerTaskState.valueOf(it.workerState) }.getOrDefault(WorkerTaskState.IDLE),
+                workTimer = it.workTimer,
+                order = runCatching { UnitOrderType.valueOf(it.order) }.getOrDefault(UnitOrderType.IDLE),
+                targetUnitId = it.targetUnitId,
+                targetBuildingId = it.targetBuildingId,
+                carryingLabelFa = it.carryingLabelFa,
+                carryingResource = it.carryingResource?.let { name -> runCatching { ResourceType.valueOf(name) }.getOrNull() },
+                carryingWeapon = it.carryingWeapon,
+                carryingAmount = it.carryingAmount,
+                workTargetTile = if (it.workTargetX != null && it.workTargetY != null) GridPoint(it.workTargetX, it.workTargetY) else null,
+                patrolStart = if (it.patrolStartX != null && it.patrolStartY != null) GridPoint(it.patrolStartX, it.patrolStartY) else null,
+                patrolEnd = if (it.patrolEndX != null && it.patrolEndY != null) GridPoint(it.patrolEndX, it.patrolEndY) else null,
+            )
         }
         nextIdCounter = maxOf(buildings.maxOfOrNull { it.id } ?: 100, units.maxOfOrNull { it.id } ?: 100) + 10
         val animals = WorldMapGenerator.spawnWildlife(baseTiles, ::nextId, dto.mapSeed)

@@ -68,20 +68,20 @@ enum class FogState { UNEXPLORED, SHROUDED, VISIBLE }
 
 enum class ResourceType(val titleFa: String, val baseBuyPrice: Int, val baseSellPrice: Int) {
     GOLD("طلا", 1, 1),
-    WOOD("چوب", 8, 5),
-    STONE("سنگ", 12, 8),
-    IRON("آهن", 20, 14),
-    PITCH("قیر", 18, 12),
-    WHEAT("گندم", 6, 4),
-    FLOUR("آرد", 10, 7),
-    BREAD("نان", 16, 11),
-    APPLE("سیب", 9, 6),
-    CHEESE("پنیر", 12, 8),
-    MEAT("گوشت", 14, 9),
-    FISH("ماهی", 11, 7),
-    HOPS("رازک", 10, 6),
-    ALE("نوشیدنی", 18, 12),
-    LEATHER("چرم", 15, 10),
+    WOOD("چوب", 6, 3),
+    STONE("سنگ", 9, 4),
+    IRON("آهن", 14, 7),
+    PITCH("قیر", 12, 6),
+    WHEAT("گندم", 4, 2),
+    FLOUR("آرد", 7, 3),
+    BREAD("نان", 10, 4),
+    APPLE("سیب", 6, 3),
+    CHEESE("پنیر", 9, 4),
+    MEAT("گوشت", 10, 4),
+    FISH("ماهی", 7, 3),
+    HOPS("رازک", 6, 3),
+    ALE("نوشیدنی", 12, 5),
+    LEATHER("چرم", 10, 4),
 }
 
 enum class BuildingCategory(val titleFa: String) {
@@ -220,6 +220,12 @@ enum class UnitOrderType {
     PATROL,
 }
 
+enum class FormationType(val titleFa: String) {
+    LINE("خطی"),
+    WEDGE("گوه‌ای"),
+    SQUARE("مربعی"),
+}
+
 enum class GameSpeed(val multiplier: Float, val labelFa: String) {
     PAUSED(0f, "توقف"),
     NORMAL(1f, "۱×"),
@@ -253,6 +259,8 @@ data class TileData(
     val elevation: Int = 0,
     val fog: FogState = FogState.UNEXPLORED,
     val resourceAmount: Int = 0,
+    /** Countdown to natural regrowth; regrowth is planted on a nearby empty tile, never this stump tile. */
+    val regrowthTimerSeconds: Float = 0f,
 )
 
 data class BuildingEntity(
@@ -269,6 +277,9 @@ data class BuildingEntity(
     val rallyX: Int = x,
     val rallyY: Int = y,
     val assignedWorkerId: Int? = null,
+    val assignedCartId: Int? = null,
+    val quarryStoneBuffer: Int = 0,
+    val isOpen: Boolean = false,
     val npcSpawnTimer: Float = -1f, // > 0 countdown for HOUSE to spawn woman & child; -2 = already spawned
     val fortUpgradeLevel: Int = 0,
     val treasuryUpgradeLevel: Int = 0,
@@ -301,6 +312,8 @@ data class UnitEntity(
     val carryingWeapon: String? = null,
     val carryingAmount: Int = 0,
     val workTargetTile: GridPoint? = null,
+    val patrolStart: GridPoint? = null,
+    val patrolEnd: GridPoint? = null,
 )
 
 data class AnimalEntity(

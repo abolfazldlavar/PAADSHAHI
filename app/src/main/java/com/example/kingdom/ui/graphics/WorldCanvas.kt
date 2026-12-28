@@ -495,7 +495,21 @@ fun WorldCanvas(
                 }
 
                 if (bld != null && (isVisible || bld.faction == Faction.PLAYER)) {
-                    val sprite = atlas.getBuilding(bld.type, bld.faction)
+                    // Draw shared masonry courses between adjacent wall/tower pieces before their sprites.
+                    val isFortSegment = bld.type in setOf(BuildingType.WALL, BuildingType.WOOD_WALL, BuildingType.WATCHTOWER, BuildingType.SQUARE_TOWER, BuildingType.ROUND_TOWER, BuildingType.WOOD_TOWER)
+                    if (isFortSegment) {
+                        for ((dx, dy) in listOf(1 to 0, 0 to 1)) {
+                            val neighbor = buildingsByCoord[(bld.y + dy) * GameConstants.MAP_SIZE + (bld.x + dx)]
+                            val neighborIsFort = neighbor != null && neighbor.faction == bld.faction &&
+                                neighbor.type in setOf(BuildingType.WALL, BuildingType.WOOD_WALL, BuildingType.WATCHTOWER, BuildingType.SQUARE_TOWER, BuildingType.ROUND_TOWER, BuildingType.WOOD_TOWER)
+                            if (neighborIsFort) {
+                                val end = IsometricMath.gridToScreen(bld.x + dx + 0.5f, bld.y + dy + 0.5f, cam, w, h)
+                                drawLine(Color(0xFF9D8B6D), Offset(cx, cy + 2f * z), Offset(end.x, end.y + 2f * z), 14f * z)
+                                drawLine(Color(0xFF6D604D), Offset(cx, cy + 2f * z), Offset(end.x, end.y + 2f * z), 2f * z)
+                            }
+                        }
+                    }
+                    val sprite = atlas.getBuilding(bld.type, bld.faction, bld.isOpen)
                     val isBeingMoved = bld.id == state.movingBuildingId
                     // Soft elongated directional sun-cast shadow projecting SE beneath completed structures
                     if (bld.isComplete && !isBeingMoved) {
@@ -523,6 +537,17 @@ fun WorldCanvas(
                         },
                         filterQuality = FilterQuality.High,
                     )
+
+                    // Loose stone stock is visible beside the quarry while the ox cart is away.
+                    if (bld.type == BuildingType.QUARRY && bld.quarryStoneBuffer > 0) {
+                        val pileSize = (bld.quarryStoneBuffer / 3).coerceIn(1, 8)
+                        for (stone in 0 until pileSize) {
+                            val sx = cx + ((stone % 4) - 1.5f) * 5.2f * z
+                            val sy = cy + 6f * z - (stone / 4) * 3.2f * z
+                            drawCircle(Color(0xFFC9C4BA), radius = 3.2f * z, center = Offset(sx, sy))
+                            drawCircle(Color(0xFF77736D), radius = 1.1f * z, center = Offset(sx - 1f * z, sy - 1f * z))
+                        }
+                    }
 
                     // Spinning animated windmill sails
                     if (bld.type == BuildingType.WINDMILL && bld.isComplete) {
@@ -659,6 +684,8 @@ fun WorldCanvas(
                 if (tileUnits != null && isVisible) {
                     val tileBld = buildingsByCoord[key]
                     for (u in tileUnits) {
+                        // Forest canopy occludes all ground NPCs and units while they travel beneath it.
+                        if (tile.terrain == TerrainType.FOREST) continue
                         val uScreen = IsometricMath.gridToScreen(u.x, u.y, cam, w, h)
                         val wallElev = if (tileBld != null && CombatSystem.isInfantry(u.type) && tileBld.faction == u.faction) {
                             when {
@@ -771,7 +798,7 @@ fun WorldCanvas(
 
                         // Physical carried resource bundle visually resting on worker shoulder/arms
                         val carry = u.carryingLabelFa
-                        if (carry != null && u.type == UnitType.WORKER) {
+                        if (carry != null && (u.type == UnitType.WORKER || u.type == UnitType.OX_CART)) {
                             val dir = if (u.facingLeft) -1f else 1f
                             val bx = uScreen.x + dir * 6.5f * z
                             val by = drawY - 17.5f * z + bob

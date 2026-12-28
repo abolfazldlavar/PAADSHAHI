@@ -23,7 +23,7 @@ object GameConstants {
     const val MAX_DT = 0.1f
 
     // Save schema version for migration compatibility
-    const val SAVE_SCHEMA_VERSION = 2
+    const val SAVE_SCHEMA_VERSION = 3
     const val MAX_SAVE_SLOTS = 3
     const val AUTO_SAVE_INTERVAL_SECONDS = 45.0f
 }

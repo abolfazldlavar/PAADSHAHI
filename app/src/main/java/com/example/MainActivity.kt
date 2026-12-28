@@ -114,6 +114,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        gameViewModel.resumeAudioPlayback()
+    }
+
+    override fun onDestroy() {
+        // Stop both soundtrack and ambience when the activity is leaving; onStart resumes after recreation.
+        gameViewModel.stopAudioPlayback()
+        super.onDestroy()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")

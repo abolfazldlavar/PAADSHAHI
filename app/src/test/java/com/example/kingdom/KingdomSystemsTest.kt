@@ -16,6 +16,7 @@ import com.example.kingdom.economy.EconomySystem
 import com.example.kingdom.military.CombatSystem
 import com.example.kingdom.military.Pathfinder
 import com.example.kingdom.world.IsometricMath
+import com.example.kingdom.world.EcologySystem
 import com.example.kingdom.world.WorldMapGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -55,6 +56,62 @@ class KingdomSystemsTest {
         assertTrue("Path should be non-empty", path.isNotEmpty())
         assertEquals(goal, path.last())
         assertTrue("Path must not cross wall tile", path.none { it.x == 14 && it.y == 56 })
+    }
+
+    @Test
+    fun quarryRequiresStoneDepositAndProducesStoneForCartBuffer() {
+        val tiles = Array(GameConstants.MAP_SIZE) { y ->
+            Array(GameConstants.MAP_SIZE) { x ->
+                com.example.kingdom.core.TileData(x, y, TerrainType.GRASS)
+            }
+        }
+        tiles[20][21] = tiles[20][21].copy(terrain = TerrainType.STONE_DEPOSIT, resourceAmount = 100)
+        val quarry = BuildingEntity(81, BuildingType.QUARRY, Faction.PLAYER, 20, 20, 220, 220)
+        val output = EconomySystem.productionFor(quarry, tiles, emptySet())
+        assertEquals(ResourceType.STONE, output?.resource)
+        assertTrue("A staffed quarry should generate a transportable stone load", (output?.amount ?: 0) > 0)
+
+        val emptyQuarry = quarry.copy(x = 40, y = 40)
+        assertEquals("Quarry without a nearby stone deposit must not mine", null, EconomySystem.productionFor(emptyQuarry, tiles, emptySet()))
+    }
+
+    @Test
+    fun closedGateBlocksPathAndOpenGateAllowsPassage() {
+        val tiles = WorldMapGenerator.generate(199L)
+        val start = GridPoint(12, 56)
+        val goal = GridPoint(16, 56)
+        val closedGate = BuildingEntity(80, BuildingType.GATE, Faction.PLAYER, 14, 56, 580, 580, isOpen = false)
+        val closedPath = Pathfinder.findPath(start, goal, tiles, listOf(closedGate), Faction.PLAYER)
+        assertTrue("Closed gate must not be crossed", closedPath.none { it.x == 14 && it.y == 56 })
+
+        val openGate = closedGate.copy(isOpen = true)
+        val openPath = Pathfinder.findPath(start, goal, tiles, listOf(openGate), Faction.PLAYER)
+        assertTrue("Open gate should be a valid route tile", openPath.any { it.x == 14 && it.y == 56 })
+    }
+
+    @Test
+    fun felledTreeRegrowsOnANearbyDifferentTile() {
+        val tiles = Array(GameConstants.MAP_SIZE) { y ->
+            Array(GameConstants.MAP_SIZE) { x ->
+                com.example.kingdom.core.TileData(x, y, TerrainType.GRASS)
+            }
+        }
+        tiles[30][30] = tiles[30][30].copy(regrowthTimerSeconds = 1f)
+        val regrown = EcologySystem.advanceForestRegrowth(tiles, emptyList(), 1.1f)
+        assertEquals("The original clearing must remain open", TerrainType.GRASS, regrown[30][30].terrain)
+        assertTrue(
+            "A new tree must appear on a nearby different tile",
+            regrown.any { row -> row.any { it.terrain == TerrainType.FOREST && (it.x != 30 || it.y != 30) } },
+        )
+    }
+
+    @Test
+    fun wildlifePopulationCanRecoverGraduallyAfterHunting() {
+        val tiles = WorldMapGenerator.generate(210L)
+        var id = 1000
+        val replenished = EcologySystem.replenishWildlife(emptyList(), tiles, { ++id }, 210L, maxAdded = 2)
+        assertTrue("Wildlife should repopulate gradually", replenished.isNotEmpty())
+        assertTrue("One ecology cycle must not instantly restore the whole ecosystem", replenished.size <= 2)
     }
 
     @Test
@@ -383,11 +440,18 @@ class KingdomSystemsTest {
         val birds = animals.count { it.type == com.example.kingdom.core.AnimalType.BIRD }
         assertEquals(18, birds)
 
+        // A woodcutter must have an actual forest resource in range.
+        tiles[56][14] = tiles[56][14].copy(terrain = TerrainType.FOREST, resourceAmount = 50)
         val woodcutter = BuildingEntity(3, BuildingType.WOODCUTTER, Faction.PLAYER, 13, 56, 140, 140)
         val prod = EconomySystem.productionFor(woodcutter, tiles, emptySet())
         assertNotNull(prod)
         assertEquals(ResourceType.WOOD, prod!!.resource)
         assertEquals(5, prod.amount)
+        val emptyWoodcutter = woodcutter.copy(x = 40, y = 40)
+        for (dy in -3..3) for (dx in -3..3) {
+            tiles[40 + dy][40 + dx] = tiles[40 + dy][40 + dx].copy(terrain = TerrainType.GRASS, resourceAmount = 0)
+        }
+        assertEquals(null, EconomySystem.productionFor(emptyWoodcutter, tiles, emptySet()))
     }
 }
 

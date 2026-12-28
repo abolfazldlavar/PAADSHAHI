@@ -16,6 +16,10 @@ data class SavedBuildingDto(
     val maxHp: Int,
     val level: Int,
     val buildProgress: Float,
+    val assignedWorkerId: Int? = null,
+    val assignedCartId: Int? = null,
+    val quarryStoneBuffer: Int = 0,
+    val isOpen: Boolean = false,
 )
 
 data class SavedUnitDto(
@@ -26,6 +30,31 @@ data class SavedUnitDto(
     val y: Float,
     val hp: Int,
     val maxHp: Int,
+    val assignedBuildingId: Int? = null,
+    val workerState: String = "IDLE",
+    val workTimer: Float = 0f,
+    val order: String = "IDLE",
+    val targetUnitId: Int? = null,
+    val targetBuildingId: Int? = null,
+    val carryingLabelFa: String? = null,
+    val carryingResource: String? = null,
+    val carryingWeapon: String? = null,
+    val carryingAmount: Int = 0,
+    val workTargetX: Int? = null,
+    val workTargetY: Int? = null,
+    val patrolStartX: Int? = null,
+    val patrolStartY: Int? = null,
+    val patrolEndX: Int? = null,
+    val patrolEndY: Int? = null,
+)
+
+data class SavedTileDto(
+    val x: Int,
+    val y: Int,
+    val terrain: String,
+    val variant: Int,
+    val resourceAmount: Int,
+    val regrowthTimerSeconds: Float = 0f,
 )
 
 data class SavedQuestDto(
@@ -62,4 +91,5 @@ data class KingdomSaveDto(
     val buildings: List<SavedBuildingDto>,
     val units: List<SavedUnitDto>,
     val exploredCoords: List<Int>,
+    val changedTiles: List<SavedTileDto> = emptyList(),
 )

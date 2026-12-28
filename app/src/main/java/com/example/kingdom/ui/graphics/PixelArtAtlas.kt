@@ -51,6 +51,8 @@ class PixelArtAtlas(context: Context? = null) {
         SurfaceTextures.ensureLoaded(context)
     }
 
+    private data class BuildingSpriteKey(val type: BuildingType, val faction: Faction, val isOpen: Boolean)
+
     private data class UnitSpriteKey(
         val type: UnitType,
         val faction: Faction,
@@ -66,7 +68,7 @@ class PixelArtAtlas(context: Context? = null) {
 
     private val terrainCache = HashMap<Pair<TerrainType, Int>, ImageBitmap>()
     private val terrainPropCache = HashMap<Pair<TerrainType, Int>, ImageBitmap?>()
-    private val buildingCache = HashMap<Pair<BuildingType, Faction>, ImageBitmap>()
+    private val buildingCache = HashMap<BuildingSpriteKey, ImageBitmap>()
     private val unitCache = HashMap<UnitSpriteKey, ImageBitmap>()
     private val animalCache = HashMap<AnimalSpriteKey, ImageBitmap>()
 
@@ -91,9 +93,9 @@ class PixelArtAtlas(context: Context? = null) {
         return built
     }
 
-    fun getBuilding(type: BuildingType, faction: Faction): ImageBitmap {
-        val key = type to faction
-        return buildingCache.getOrPut(key) { buildBuildingSprite(type, faction) }
+    fun getBuilding(type: BuildingType, faction: Faction, isOpen: Boolean = false): ImageBitmap {
+        val key = BuildingSpriteKey(type, faction, isOpen)
+        return buildingCache.getOrPut(key) { buildBuildingSprite(type, faction, isOpen) }
     }
 
     fun getUnit(type: UnitType, faction: Faction, facingLeft: Boolean, walkFrame: Int = 0): ImageBitmap {
@@ -577,7 +579,7 @@ class PixelArtAtlas(context: Context? = null) {
         return bmp.asImageBitmap()
     }
 
-    private fun buildBuildingSprite(type: BuildingType, faction: Faction): ImageBitmap {
+    private fun buildBuildingSprite(type: BuildingType, faction: Faction, isOpen: Boolean = false): ImageBitmap {
         val (bmp, c) = newScaledSprite(68, 76, buildingScale)
         val cx = 34f
         val by = 52f
@@ -626,7 +628,11 @@ class PixelArtAtlas(context: Context? = null) {
                 drawIsoBoxDetailed(c, cx, by + 2f, 28f, 14f, 23f, woodL, wood, woodD, texturedWood = true, seed = s)
                 drawIsoBoxDetailed(c, cx - 21f, by - 2f, 5f, 3f, 26f, woodL, wood, woodD, texturedWood = true)
                 drawIsoBoxDetailed(c, cx + 21f, by - 2f, 5f, 3f, 26f, woodL, wood, woodD, texturedWood = true)
-                drawArchedDoor(c, cx, by + 7f, 14f, 16f, portcullis = true)
+                drawArchedDoor(c, cx, by + 7f, 14f, 16f, portcullis = !isOpen)
+                if (isOpen) {
+                    c.drawLine(cx - 10f, by + 2f, cx - 18f, by + 7f, strokePaint(2.4f, woodD))
+                    c.drawLine(cx + 10f, by + 2f, cx + 18f, by + 7f, strokePaint(2.4f, woodD))
+                }
             }
             BuildingType.WOOD_TOWER -> {
                 for (dx in listOf(-12f, 12f)) {
@@ -714,7 +720,13 @@ class PixelArtAtlas(context: Context? = null) {
             BuildingType.GATE, BuildingType.DRAWBRIDGE -> {
                 drawIsoBoxDetailed(c, cx, by + 2f, 28f, 14f, 26f, stoneL, stoneM, stoneD, texturedStone = true, seed = s)
                 drawBattlementsDetailed(c, cx, by - 24f, 28f, 14f, stoneL, stoneM, stoneD)
-                drawArchedDoor(c, cx, by + 7f, 14f, 17f, portcullis = type == BuildingType.GATE)
+                drawArchedDoor(c, cx, by + 7f, 14f, 17f, portcullis = type == BuildingType.GATE && !isOpen)
+                if (type == BuildingType.GATE && isOpen) {
+                    c.drawLine(cx - 10f, by + 2f, cx - 19f, by + 8f, strokePaint(2.8f, woodD))
+                    c.drawLine(cx + 10f, by + 2f, cx + 19f, by + 8f, strokePaint(2.8f, woodD))
+                    c.drawLine(cx - 19f, by + 8f, cx - 18f, by - 8f, strokePaint(2.2f, wood))
+                    c.drawLine(cx + 19f, by + 8f, cx + 18f, by - 8f, strokePaint(2.2f, wood))
+                }
                 if (type == BuildingType.DRAWBRIDGE) {
                     fillPolyGrad(c, floatArrayOf(cx - 7f, by + 7f, cx + 7f, by + 7f, cx + 11f, by + 16f, cx - 3f, by + 16f), woodL, woodD, cx - 6f, by + 7f, cx + 8f, by + 16f, 0x8824160E.toInt(), 0.5f)
                 }
