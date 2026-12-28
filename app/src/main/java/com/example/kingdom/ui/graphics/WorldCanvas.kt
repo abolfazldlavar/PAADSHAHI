@@ -659,6 +659,8 @@ fun WorldCanvas(
                 if (tileUnits != null && isVisible) {
                     val tileBld = buildingsByCoord[key]
                     for (u in tileUnits) {
+                        // Forest canopy occludes all ground NPCs and units while they travel beneath it.
+                        if (tile.terrain == TerrainType.FOREST) continue
                         val uScreen = IsometricMath.gridToScreen(u.x, u.y, cam, w, h)
                         val wallElev = if (tileBld != null && CombatSystem.isInfantry(u.type) && tileBld.faction == u.faction) {
                             when {
