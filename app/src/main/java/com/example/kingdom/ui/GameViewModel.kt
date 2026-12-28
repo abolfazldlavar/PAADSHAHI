@@ -252,6 +252,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         nextIdCounter = 100
         elapsedGameSeconds = 0f
         economyTimer = 0f
+        ecologyTimer = 0f
+        wildlifeRespawnTimer = 0f
         aiAmbientTimer = 0f
         fogTimer = 0f
         autoSaveTimer = 0f
@@ -2126,7 +2128,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         ecologyTimer += dt
         if (ecologyTimer >= 1f) {
-            val nextEcologyTiles = EcologySystem.advanceForestRegrowth(currentTiles, buildings, ecologyTimer)
+            val nextEcologyTiles = EcologySystem.advanceForestRegrowth(currentTiles, buildings, ecologyTimer, units)
             if (nextEcologyTiles !== currentTiles) {
                 currentTiles = nextEcologyTiles
                 tilesMutated = true
