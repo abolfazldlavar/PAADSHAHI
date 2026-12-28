@@ -16,6 +16,7 @@ import com.example.kingdom.economy.EconomySystem
 import com.example.kingdom.military.CombatSystem
 import com.example.kingdom.military.Pathfinder
 import com.example.kingdom.world.IsometricMath
+import com.example.kingdom.world.EcologySystem
 import com.example.kingdom.world.WorldMapGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -55,6 +56,45 @@ class KingdomSystemsTest {
         assertTrue("Path should be non-empty", path.isNotEmpty())
         assertEquals(goal, path.last())
         assertTrue("Path must not cross wall tile", path.none { it.x == 14 && it.y == 56 })
+    }
+
+    @Test
+    fun closedGateBlocksPathAndOpenGateAllowsPassage() {
+        val tiles = WorldMapGenerator.generate(199L)
+        val start = GridPoint(12, 56)
+        val goal = GridPoint(16, 56)
+        val closedGate = BuildingEntity(80, BuildingType.GATE, Faction.PLAYER, 14, 56, 580, 580, isOpen = false)
+        val closedPath = Pathfinder.findPath(start, goal, tiles, listOf(closedGate), Faction.PLAYER)
+        assertTrue("Closed gate must not be crossed", closedPath.none { it.x == 14 && it.y == 56 })
+
+        val openGate = closedGate.copy(isOpen = true)
+        val openPath = Pathfinder.findPath(start, goal, tiles, listOf(openGate), Faction.PLAYER)
+        assertTrue("Open gate should be a valid route tile", openPath.any { it.x == 14 && it.y == 56 })
+    }
+
+    @Test
+    fun felledTreeRegrowsOnANearbyDifferentTile() {
+        val tiles = Array(GameConstants.MAP_SIZE) { y ->
+            Array(GameConstants.MAP_SIZE) { x ->
+                com.example.kingdom.core.TileData(x, y, TerrainType.GRASS)
+            }
+        }
+        tiles[30][30] = tiles[30][30].copy(regrowthTimerSeconds = 1f)
+        val regrown = EcologySystem.advanceForestRegrowth(tiles, emptyList(), 1.1f)
+        assertEquals("The original clearing must remain open", TerrainType.GRASS, regrown[30][30].terrain)
+        assertTrue(
+            "A new tree must appear on a nearby different tile",
+            regrown.any { row -> row.any { it.terrain == TerrainType.FOREST && (it.x != 30 || it.y != 30) } },
+        )
+    }
+
+    @Test
+    fun wildlifePopulationCanRecoverGraduallyAfterHunting() {
+        val tiles = WorldMapGenerator.generate(210L)
+        var id = 1000
+        val replenished = EcologySystem.replenishWildlife(emptyList(), tiles, { ++id }, 210L, maxAdded = 2)
+        assertTrue("Wildlife should repopulate gradually", replenished.isNotEmpty())
+        assertTrue("One ecology cycle must not instantly restore the whole ecosystem", replenished.size <= 2)
     }
 
     @Test
