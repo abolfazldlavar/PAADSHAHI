@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.kingdom.core.GameSettings
+import com.example.kingdom.core.FormationType
 import com.example.kingdom.core.GameSpeed
 import com.example.kingdom.core.MatchOutcome
 import com.example.kingdom.save.SaveSlotSummary
@@ -350,6 +351,9 @@ fun GameScreen(
                 onRecruitUnit = viewModel::recruitUnit,
                 onSelectAllArmy = viewModel::selectAllCombatUnits,
                 onDeselectAllArmy = viewModel::deselectAllUnits,
+                onRetreatArmy = viewModel::issueRetreatOrder,
+                onPatrolArmy = viewModel::issuePatrolOrder,
+                onSetFormation = viewModel::setArmyFormation,
                 onCenterKeep = viewModel::centerOnPlayerKeep,
                 onCancelBuild = viewModel::cancelBuildPlacement,
                 onToggleMoveMode = viewModel::toggleMoveMode,
