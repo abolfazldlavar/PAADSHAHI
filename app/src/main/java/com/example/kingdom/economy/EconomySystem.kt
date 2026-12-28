@@ -84,7 +84,7 @@ object EconomySystem {
             }
             BuildingType.QUARRY -> {
                 val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.STONE_DEPOSIT)
-                val amt = ((if (adj) 12 else 7) * lvlMult * ecoBonus).toInt()
+                val amt = ((if (adj) 8 else 4) * lvlMult * ecoBonus).toInt()
                 ProductionOutput(BuildingType.STOCKPILE, "سنگ", amt, resource = ResourceType.STONE)
             }
             BuildingType.IRON_MINE -> {
@@ -97,7 +97,7 @@ object EconomySystem {
                 val amt = ((if (adj) 10 else 5) * lvlMult * ecoBonus).toInt()
                 ProductionOutput(BuildingType.STOCKPILE, "قیر", amt, resource = ResourceType.PITCH)
             }
-            BuildingType.CHARCOAL -> ProductionOutput(BuildingType.STOCKPILE, "طلا", (6 * lvlMult).toInt(), resource = ResourceType.GOLD)
+            BuildingType.CHARCOAL -> ProductionOutput(BuildingType.STOCKPILE, "طلا", (3 * lvlMult).toInt(), resource = ResourceType.GOLD)
             BuildingType.TANNERY -> ProductionOutput(BuildingType.STOCKPILE, "چرم", (5 * lvlMult).toInt(), resource = ResourceType.LEATHER)
             BuildingType.FARM -> {
                 val onFertile = tiles.getOrNull(b.y)?.getOrNull(b.x)?.terrain == TerrainType.FERTILE
@@ -150,7 +150,7 @@ object EconomySystem {
             val spec = BuildingCatalog.of(b.type)
             fearFactor += spec.fearDelta
             honourTick += spec.honourBonus + b.hallUpgradeLevel * 3
-            keepTreasuryGold += b.treasuryUpgradeLevel * 25
+            keepTreasuryGold += b.treasuryUpgradeLevel * 10
         }
         fearFactor = fearFactor.coerceIn(-5, 5)
         // Fear boosts worker productivity up to +25%; Kindness boosts popularity strongly
@@ -185,7 +185,7 @@ object EconomySystem {
                 }
                 BuildingType.QUARRY -> {
                     val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.STONE_DEPOSIT)
-                    val amt = ((if (adj) 12 else 7) * lvlMult * ecoBonus).toInt()
+                    val amt = ((if (adj) 8 else 4) * lvlMult * ecoBonus).toInt()
                     stock = stock.add(ResourceType.STONE, amt, storageCap)
                     floats.add(FloatingText(nextFloatingId(), "+$amt سنگ", b.x.toFloat(), b.y.toFloat(), 1.3f, 1.3f, true))
                 }
@@ -201,7 +201,7 @@ object EconomySystem {
                     stock = stock.add(ResourceType.PITCH, amt, storageCap)
                 }
                 BuildingType.CHARCOAL -> {
-                    stock = stock.add(ResourceType.GOLD, (6 * lvlMult).toInt(), Int.MAX_VALUE)
+                    stock = stock.add(ResourceType.GOLD, (3 * lvlMult).toInt(), Int.MAX_VALUE)
                 }
                 BuildingType.TANNERY -> {
                     stock = stock.add(ResourceType.LEATHER, (5 * lvlMult).toInt(), storageCap)
@@ -271,7 +271,7 @@ object EconomySystem {
                 }
                 BuildingType.MARKET -> {
                     artisansCount += spec.workersRequired
-                    val tradeGold = (12 * lvlMult * ecoBonus).toInt()
+                    val tradeGold = (5 * lvlMult * ecoBonus).toInt()
                     stock = stock.add(ResourceType.GOLD, tradeGold, Int.MAX_VALUE)
                 }
                 BuildingType.BLACKSMITH -> {
@@ -321,7 +321,7 @@ object EconomySystem {
         val foodFed = remaining == 0
 
         // Tax or Bribe gold change
-        val taxIncome = (stats.population * stats.taxLevel.goldPerPop * 0.6f).toInt()
+        val taxIncome = (stats.population * stats.taxLevel.goldPerPop * 0.35f).toInt()
         stock = stock.add(ResourceType.GOLD, taxIncome, Int.MAX_VALUE)
 
         // Popularity (Stronghold 2 formula)
