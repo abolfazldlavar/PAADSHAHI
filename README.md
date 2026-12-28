@@ -1,11 +1,27 @@
-<div align="center">
+# پادشاهی (Padeshahi)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+بازی استراتژیک هم‌زمان قرون‌وسطایی با گرافیک **۲D Isometric Pixel Art** برای اندروید، الهام‌گرفته از فضای **جنگ‌های صلیبی (Stronghold Crusader)**.
 
-  <h1>Built with AI Studio</h2>
+## دریافت خروجی APK از گیت‌هاب
+این پروژه مجهز به فایل خودکار **GitHub Actions** (در مسیر `.github/workflows/build-apk.yml`) است:
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+1. پروژه را به مخزن **GitHub** خود Push کنید.
+2. وارد تب **Actions** در صفحه مخزن شوید.
+3. Workflow با نام **Build Android APK** به‌صورت خودکار اجرا می‌شود (همچنین می‌توانید با دکمه **Run workflow** آن را دستی اجرا کنید).
+4. پس از سبز شدن بیلد، وارد اجرای آن شوید و از بخش **Artifacts** فایل **`Padeshahi-Debug-APK`** را دانلود کنید.
+5. فایل زیپ را باز کرده و **`app-debug.apk`** را روی گوشی اندرویدی خود نصب کنید.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## ساخت دستی با ترمینال
+```bash
+chmod +x gradlew
+./gradlew assembleDebug
+```
+خروجی در مسیر زیر ساخته می‌شود:
+`app/build/outputs/apk/debug/app-debug.apk`
 
-</div>
+## ویژگی‌ها
+- نقشه بزرگ **۷۲×۷۲** (۹×۹ چانک) با رودخانه، ۵ پل سنگی، جنگل، رگه‌های سنگ و آهن، روستاهای بی‌طرف و دژ دشمن
+- ۱۹ نوع ساختمان دسته‌بندی‌شده در ۴ تب (دفاع، نظامی، غذا، اقتصاد) با تصویر پیکسل‌آرت اختصاصی
+- زنجیره تولید گندم ← آسیاب ← نانوایی، مالیات، رضایت عمومی و بازار تجارت کاروانی
+- ۶ واحد رزمی با مسیریابی A*، دکمه **انتخاب همه** و **لغو انتخاب**
+- مه جنگ، چرخه شب و روز، مأموریت‌ها، فناوری‌ها و ذخیره چنداسلاتی

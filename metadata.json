@@ -1,0 +1,6 @@
+{
+  "name": "پادشاهی",
+  "description": "بازی استراتژیک قرون‌وسطایی هم‌زمان الهام‌گرفته از جنگ‌های صلیبی با نقشه بزرگ ایزومتریک پیکسل‌آرت، مدیریت اقتصاد، ساخت قلعه، نبرد و هوش مصنوعی دشمن.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
