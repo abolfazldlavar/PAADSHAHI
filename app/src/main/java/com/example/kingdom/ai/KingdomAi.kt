@@ -109,7 +109,7 @@ object KingdomAi {
                 u.type == UnitType.CARAVAN && u.path.isEmpty() && playerMarket != null -> {
                     val distToMarket = hypot(u.x - playerMarket.x, u.y - playerMarket.y)
                     val dest = if (distToMarket < 2.2f) {
-                        caravanGoldEarned += 55
+                        caravanGoldEarned += 18
                         WorldMapGenerator.tradePost
                     } else {
                         GridPoint(playerMarket.x, playerMarket.y)
