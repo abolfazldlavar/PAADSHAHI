@@ -1863,6 +1863,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     WorkerTaskState.IDLE, WorkerTaskState.WALK_TO_JOB, WorkerTaskState.WORKING -> {
                         val liveQuarry = buildings.firstOrNull { it.id == job.id } ?: job
                         if (mineDistance <= 1.7f && liveQuarry.quarryStoneBuffer > 0) {
+                            audio.play(SoundEffect.MARCH)
                             val load = liveQuarry.quarryStoneBuffer.coerceAtMost(18)
                             buildings = buildings.map { if (it.id == job.id) it.copy(quarryStoneBuffer = it.quarryStoneBuffer - load) else it }
                             val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(warehouse.x, warehouse.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
@@ -1974,6 +1975,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             } else null
                         if (job.type == BuildingType.QUARRY && u.type == UnitType.WORKER && prod?.resource == ResourceType.STONE) {
+                            audio.play(SoundEffect.MINE)
                             // Miner fills the quarry buffer; only the assigned ox cart may transport it.
                             buildings = buildings.map {
                                 if (it.id == job.id) it.copy(quarryStoneBuffer = (it.quarryStoneBuffer + prod.amount).coerceAtMost(90)) else it
