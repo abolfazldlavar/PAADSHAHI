@@ -80,7 +80,9 @@ object EconomySystem {
         val lvlMult = 1f + (b.level - 1) * 0.45f
         return when (b.type) {
             BuildingType.WOODCUTTER -> {
-                ProductionOutput(BuildingType.STOCKPILE, "چوب", 5, resource = ResourceType.WOOD)
+                if (hasAdjacent(tiles, b.x, b.y, TerrainType.FOREST)) {
+                    ProductionOutput(BuildingType.STOCKPILE, "چوب", 5, resource = ResourceType.WOOD)
+                } else null
             }
             BuildingType.QUARRY -> {
                 val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.STONE_DEPOSIT)
@@ -179,9 +181,11 @@ object EconomySystem {
             when (b.type) {
                 BuildingType.WOODCUTTER -> {
                     val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.FOREST)
-                    val amt = ((if (adj) 14 else 9) * lvlMult * ecoBonus).toInt()
-                    stock = stock.add(ResourceType.WOOD, amt, storageCap)
-                    floats.add(FloatingText(nextFloatingId(), "+$amt چوب", b.x.toFloat(), b.y.toFloat(), 1.3f, 1.3f, true))
+                    if (adj) {
+                        val amt = (8 * lvlMult * ecoBonus).toInt()
+                        stock = stock.add(ResourceType.WOOD, amt, storageCap)
+                        floats.add(FloatingText(nextFloatingId(), "+$amt چوب", b.x.toFloat(), b.y.toFloat(), 1.3f, 1.3f, true))
+                    }
                 }
                 BuildingType.QUARRY -> {
                     val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.STONE_DEPOSIT)
