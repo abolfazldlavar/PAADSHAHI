@@ -7,26 +7,33 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-enum class SoundEffect { CLICK, BUILD, COIN, SWORD, BOW, HORN, VICTORY, FISH }
+enum class SoundEffect {
+    CLICK, BUILD, COIN, SWORD, BOW, HORN, VICTORY, FISH,
+    FOOTSTEP, HORSE, WATER, BIRD, HAMMER, ARROW_HIT, DOOR
+}
 
 /**
- * Lightweight, copyright-free procedural medieval audio engine using Android AudioTrack.
- * Generates warm lute/harp background ambiance and crisp strategy SFX without bloated MP3 assets.
+ * Procedural, asset-free medieval audio for PAADSHAHI.
+ *
+ * The engine deliberately keeps the public API small so existing game screens can keep
+ * calling updateSettings/startMusic/stopMusic/play/release without migration.
  */
 class KingdomAudio {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var musicJob: Job? = null
 
-    @Volatile private var sfxEnabled: Boolean = true
-    @Volatile private var sfxVolume: Float = 0.8f
-    @Volatile private var musicEnabled: Boolean = true
-    @Volatile private var musicVolume: Float = 0.45f
+    @Volatile private var sfxEnabled = true
+    @Volatile private var sfxVolume = 0.8f
+    @Volatile private var musicEnabled = true
+    @Volatile private var musicVolume = 0.45f
 
     fun updateSettings(
         soundEnabled: Boolean,
@@ -38,25 +45,24 @@ class KingdomAudio {
         sfxVolume = sfxVol.coerceIn(0f, 1f)
         musicEnabled = musicOn
         musicVolume = musicVol.coerceIn(0f, 1f)
-        if (musicEnabled && musicVolume > 0.01f) {
-            startMusic()
-        } else {
-            stopMusic()
-        }
+        if (musicEnabled && musicVolume > 0.01f) startMusic() else stopMusic()
     }
 
+    @Synchronized
     fun startMusic() {
-        if (musicJob?.isActive == true) return
+        if (!musicEnabled || musicVolume <= 0.01f || musicJob?.isActive == true) return
         musicJob = scope.launch {
-            runCatching {
-                val sampleRate = 22050
-                val minBuf = AudioTrack.getMinBufferSize(
+            var track: AudioTrack? = null
+            try {
+                val sampleRate = 44100
+                val minBuffer = AudioTrack.getMinBufferSize(
                     sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.CHANNEL_OUT_STEREO,
                     AudioFormat.ENCODING_PCM_16BIT,
-                ).coerceAtLeast(4096)
-
-                val track = AudioTrack.Builder()
+                )
+                if (minBuffer <= 0) return@launch
+                val chunkFrames = 4410 // 100 ms; keeps cancellation and volume changes responsive
+                track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_GAME)
@@ -67,74 +73,85 @@ class KingdomAudio {
                         AudioFormat.Builder()
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                             .build()
                     )
-                    .setBufferSizeInBytes(minBuf)
+                    .setBufferSizeInBytes(maxOf(minBuffer, chunkFrames * 4 * 2))
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
-                track.play()
-                // Original Crusader-inspired medieval Hijaz/Dorian arrangement:
-                // plucked oud arpeggio + soft frame drum (darbuka) + deep bowed drone
-                val oudPhraseA = doubleArrayOf(
+                val audioTrack = track
+                if (audioTrack.state != AudioTrack.STATE_INITIALIZED) return@launch
+                audioTrack.setVolume(1f)
+                audioTrack.play()
+
+                // A gentle Dorian/Hijaz-flavoured court theme: plucked string, low drone,
+                // restrained frame-drum accents and a second answering melody.
+                val melodyA = doubleArrayOf(
                     293.66, 311.13, 369.99, 392.00, 440.00, 392.00, 369.99, 311.13,
                     293.66, 369.99, 440.00, 466.16, 440.00, 392.00, 369.99, 293.66,
                 )
-                val oudPhraseB = doubleArrayOf(
+                val melodyB = doubleArrayOf(
                     440.00, 466.16, 587.33, 466.16, 440.00, 392.00, 369.99, 392.00,
                     311.13, 369.99, 392.00, 369.99, 311.13, 293.66, 220.00, 293.66,
                 )
-                val bassNotes = doubleArrayOf(146.83, 146.83, 155.56, 146.83, 110.00, 116.54, 146.83, 146.83)
-                val stepDurationSec = 0.40
-                val samplesPerStep = (sampleRate * stepDurationSec).toInt()
-                val buf = ShortArray(samplesPerStep)
-                var step = 0
+                val bass = doubleArrayOf(146.83, 146.83, 110.00, 116.54, 130.81, 116.54, 110.00, 146.83)
+                val phraseFrames = sampleRate * 3 / 5
+                val frames = ShortArray(chunkFrames * 2)
+                var absoluteFrame = 0L
 
-                while (isActive && musicEnabled) {
-                    val phrase = if ((step / 16) % 2 == 0) oudPhraseA else oudPhraseB
-                    val oudFreq = phrase[step % phrase.size]
-                    val bassFreq = bassNotes[(step / 4) % bassNotes.size]
-                    val accentBeat = step % 4 == 0
-                    val drumDum = step % 8 == 0 || step % 8 == 3
-                    val drumTak = step % 4 == 2 || step % 8 == 6
-                    val vol = (musicVolume * 0.24f).coerceIn(0f, 0.36f)
+                while (isActive && musicEnabled && musicVolume > 0.01f) {
+                    val phraseStep = ((absoluteFrame / phraseFrames).toInt() % 32)
+                    val notes = if (phraseStep < 16) melodyA else melodyB
+                    val note = notes[phraseStep % 16]
+                    val bassNote = bass[(phraseStep / 4) % bass.size]
+                    val stepFrame = (absoluteFrame % phraseFrames).toInt()
+                    val volume = musicVolume.coerceIn(0f, 1f) * 0.19
+                    for (frame in 0 until chunkFrames) {
+                        val localFrame = stepFrame + frame
+                        val t = localFrame.toDouble() / sampleRate
+                        val noteEnv = exp(-t * 4.2) * (1.0 - exp(-t * 100.0))
+                        val pluck = sin(2.0 * PI * note * t) +
+                            0.42 * sin(2.0 * PI * note * 2.01 * t) +
+                            0.17 * sin(2.0 * PI * note * 3.98 * t)
+                        val drone = sin(2.0 * PI * bassNote * (absoluteFrame + frame) / sampleRate) * 0.18 +
+                            sin(2.0 * PI * bassNote * 1.5 * (absoluteFrame + frame) / sampleRate) * 0.07
 
-                    for (i in 0 until samplesPerStep) {
-                        val t = i.toDouble() / sampleRate
-                        // Plucked oud string harmonics with warm body decay
-                        val oudEnv = exp(-t * 5.2) * (1.0 - exp(-t * 140.0))
-                        val oud = sin(2.0 * PI * oudFreq * t) +
-                            0.45 * sin(4.0 * PI * oudFreq * t) +
-                            0.20 * sin(6.0 * PI * oudFreq * t)
-
-                        // Deep bowed string drone
-                        val droneEnv = (if (accentBeat) 0.85 else 0.65) * exp(-t * 0.9)
-                        val drone = 0.38 * sin(2.0 * PI * bassFreq * t) + 0.16 * sin(3.0 * PI * bassFreq * t)
-
-                        // Frame drum (dum & tak) for authentic medieval pulse
-                        var perc = 0.0
-                        if (drumDum) {
-                            val dFreq = 92.0 * exp(-t * 18.0) + 46.0
-                            perc += sin(2.0 * PI * dFreq * t) * exp(-t * 16.0) * 0.55
+                        val beatFrame = localFrame % (sampleRate * 3 / 10)
+                        val beatT = beatFrame.toDouble() / sampleRate
+                        val beatInBar = (phraseStep * 2 + localFrame / (sampleRate * 3 / 10)) % 8
+                        var drum = 0.0
+                        if (beatInBar == 0L || beatInBar == 4L) {
+                            val low = 58.0 + 34.0 * exp(-beatT * 24.0)
+                            drum += sin(2.0 * PI * low * beatT) * exp(-beatT * 17.0) * 0.23
+                        } else if (beatInBar == 2L || beatInBar == 6L) {
+                            drum += (sin(2.0 * PI * 410.0 * beatT) +
+                                0.35 * sin(2.0 * PI * 820.0 * beatT)) * exp(-beatT * 48.0) * 0.075
                         }
-                        if (drumTak) {
-                            perc += (sin(2.0 * PI * 380.0 * t) + 0.5 * sin(2.0 * PI * 760.0 * t)) * exp(-t * 42.0) * 0.24
-                        }
-
-                        val sample = (oud * oudEnv * 0.85 + drone * droneEnv + perc) * vol
-                        buf[i] = (sample * Short.MAX_VALUE).toInt()
-                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                        val sample = ((pluck * noteEnv * 0.58) + drone + drum) * volume
+                        val left = (sample * 0.96 * Short.MAX_VALUE).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        val right = (sample * 0.88 * Short.MAX_VALUE).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        frames[frame * 2] = left.toShort()
+                        frames[frame * 2 + 1] = right.toShort()
                     }
-                    track.write(buf, 0, buf.size)
-                    step++
+                    val written = audioTrack.write(frames, 0, frames.size, AudioTrack.WRITE_BLOCKING)
+                    if (written < 0) break
+                    absoluteFrame += chunkFrames
                 }
-                track.stop()
-                track.release()
+            } catch (_: Exception) {
+                // Audio hardware may be unavailable (emulator, focus change, device shutdown).
+            } finally {
+                runCatching { track?.pause() }
+                runCatching { track?.flush() }
+                runCatching { track?.stop() }
+                runCatching { track?.release() }
             }
         }
     }
 
+    @Synchronized
     fun stopMusic() {
         musicJob?.cancel()
         musicJob = null
@@ -143,30 +160,66 @@ class KingdomAudio {
     fun play(effect: SoundEffect) {
         if (!sfxEnabled || sfxVolume <= 0.01f) return
         scope.launch {
-            runCatching {
-                val sampleRate = 22050
-                val (durSec, freqs, decay) = when (effect) {
-                    SoundEffect.CLICK -> Triple(0.06, doubleArrayOf(520.0), 30.0)
-                    SoundEffect.BUILD -> Triple(0.18, doubleArrayOf(140.0, 220.0), 14.0)
-                    SoundEffect.COIN -> Triple(0.16, doubleArrayOf(987.0, 1318.0), 16.0)
-                    SoundEffect.FISH -> Triple(0.20, doubleArrayOf(440.0, 660.0), 12.0)
-                    SoundEffect.SWORD -> Triple(0.11, doubleArrayOf(820.0, 410.0), 22.0)
-                    SoundEffect.BOW -> Triple(0.10, doubleArrayOf(320.0, 600.0), 25.0)
-                    SoundEffect.HORN -> Triple(0.55, doubleArrayOf(196.0, 293.66), 3.0)
-                    SoundEffect.VICTORY -> Triple(0.65, doubleArrayOf(293.66, 369.99, 440.0, 587.33), 2.5)
+            var track: AudioTrack? = null
+            try {
+                val sampleRate = 24000
+                val duration = when (effect) {
+                    SoundEffect.CLICK -> 0.055
+                    SoundEffect.BUILD, SoundEffect.HAMMER -> 0.30
+                    SoundEffect.COIN -> 0.22
+                    SoundEffect.FISH, SoundEffect.WATER -> 0.32
+                    SoundEffect.SWORD, SoundEffect.ARROW_HIT -> 0.18
+                    SoundEffect.BOW -> 0.20
+                    SoundEffect.HORN -> 0.72
+                    SoundEffect.VICTORY -> 1.05
+                    SoundEffect.FOOTSTEP -> 0.12
+                    SoundEffect.HORSE -> 0.34
+                    SoundEffect.BIRD -> 0.42
+                    SoundEffect.DOOR -> 0.38
                 }
-                val total = (sampleRate * durSec).toInt()
-                val buf = ShortArray(total)
-                val vol = sfxVolume * 0.25f
-                for (i in 0 until total) {
+                val count = (sampleRate * duration).toInt()
+                val pcm = ShortArray(count)
+                val volume = sfxVolume.coerceIn(0f, 1f) * 0.30
+                val frequencies = when (effect) {
+                    SoundEffect.CLICK -> doubleArrayOf(660.0, 880.0)
+                    SoundEffect.BUILD, SoundEffect.HAMMER -> doubleArrayOf(145.0, 220.0, 175.0)
+                    SoundEffect.COIN -> doubleArrayOf(784.0, 987.0, 1174.0)
+                    SoundEffect.FISH, SoundEffect.WATER -> doubleArrayOf(390.0, 520.0, 660.0)
+                    SoundEffect.SWORD -> doubleArrayOf(1250.0, 760.0, 430.0)
+                    SoundEffect.ARROW_HIT -> doubleArrayOf(190.0, 330.0, 145.0)
+                    SoundEffect.BOW -> doubleArrayOf(280.0, 430.0)
+                    SoundEffect.HORN -> doubleArrayOf(146.83, 196.0, 220.0)
+                    SoundEffect.VICTORY -> doubleArrayOf(293.66, 369.99, 440.0, 587.33)
+                    SoundEffect.FOOTSTEP -> doubleArrayOf(82.0, 115.0)
+                    SoundEffect.HORSE -> doubleArrayOf(95.0, 145.0, 210.0)
+                    SoundEffect.BIRD -> doubleArrayOf(1450.0, 1880.0, 1660.0)
+                    SoundEffect.DOOR -> doubleArrayOf(105.0, 155.0, 78.0)
+                }
+                for (i in 0 until count) {
                     val t = i.toDouble() / sampleRate
-                    val stepIdx = (i * freqs.size / total).coerceIn(0, freqs.lastIndex)
-                    val f = freqs[stepIdx]
-                    val env = exp(-t * decay)
-                    val w = sin(2.0 * PI * f * t) + 0.3 * sin(4.0 * PI * f * t)
-                    buf[i] = (w * env * vol * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    val progress = i.toDouble() / count
+                    val noteIndex = (progress * frequencies.size).toInt().coerceIn(0, frequencies.lastIndex)
+                    val freq = frequencies[noteIndex]
+                    val envelope = when (effect) {
+                        SoundEffect.HORN, SoundEffect.VICTORY -> (1.0 - exp(-t * 22.0)) * exp(-t * 2.2)
+                        SoundEffect.FOOTSTEP, SoundEffect.HAMMER, SoundEffect.ARROW_HIT -> exp(-t * 19.0)
+                        else -> exp(-t * 8.5)
+                    }
+                    val fundamental = sin(2.0 * PI * freq * t)
+                    val harmonic = sin(2.0 * PI * freq * 2.0 * t) * 0.28
+                    val transient = if (effect == SoundEffect.SWORD || effect == SoundEffect.BOW ||
+                        effect == SoundEffect.HAMMER || effect == SoundEffect.FOOTSTEP) {
+                        sin(2.0 * PI * (1800.0 - 1200.0 * progress) * t) * exp(-t * 34.0) * 0.22
+                    } else 0.0
+                    val noise = if (effect == SoundEffect.WATER || effect == SoundEffect.BIRD) {
+                        sin(2.0 * PI * (freq * 1.37) * t) * 0.18
+                    } else 0.0
+                    val value = (fundamental + harmonic + transient + noise) * envelope * volume
+                    pcm[i] = (value * Short.MAX_VALUE).toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
                 }
-                val track = AudioTrack.Builder()
+
+                track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_GAME)
@@ -180,18 +233,25 @@ class KingdomAudio {
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                             .build()
                     )
-                    .setBufferSizeInBytes(buf.size * 2)
+                    .setBufferSizeInBytes(pcm.size * 2)
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
-                track.write(buf, 0, buf.size)
-                track.play()
-                Thread.sleep((durSec * 1000).toLong() + 40L)
-                track.release()
+                val audioTrack = track
+                if (audioTrack.state != AudioTrack.STATE_INITIALIZED) return@launch
+                audioTrack.write(pcm, 0, pcm.size)
+                audioTrack.play()
+                delay((duration * 1000).toLong() + 60L)
+            } catch (_: Exception) {
+                // Ignore transient device/audio failures; never crash gameplay for a sound.
+            } finally {
+                runCatching { track?.stop() }
+                runCatching { track?.release() }
             }
         }
     }
 
     fun release() {
         stopMusic()
+        scope.cancel()
     }
 }
