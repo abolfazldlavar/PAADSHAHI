@@ -787,7 +787,7 @@ fun WorldCanvas(
 
                         // Physical carried resource bundle visually resting on worker shoulder/arms
                         val carry = u.carryingLabelFa
-                        if (carry != null && u.type == UnitType.WORKER) {
+                        if (carry != null && (u.type == UnitType.WORKER || u.type == UnitType.OX_CART)) {
                             val dir = if (u.facingLeft) -1f else 1f
                             val bx = uScreen.x + dir * 6.5f * z
                             val by = drawY - 17.5f * z + bob
