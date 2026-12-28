@@ -448,6 +448,9 @@ class KingdomSystemsTest {
         assertEquals(ResourceType.WOOD, prod!!.resource)
         assertEquals(5, prod.amount)
         val emptyWoodcutter = woodcutter.copy(x = 40, y = 40)
+        for (dy in -3..3) for (dx in -3..3) {
+            tiles[40 + dy][40 + dx] = tiles[40 + dy][40 + dx].copy(terrain = TerrainType.GRASS, resourceAmount = 0)
+        }
         assertEquals(null, EconomySystem.productionFor(emptyWoodcutter, tiles, emptySet()))
     }
 }
