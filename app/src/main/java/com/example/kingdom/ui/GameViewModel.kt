@@ -62,6 +62,7 @@ import com.example.kingdom.store.StoreCatalog
 import com.example.kingdom.store.StoreReward
 import com.example.kingdom.store.StoreState
 import com.example.kingdom.world.CameraState
+import com.example.kingdom.world.EcologySystem
 import com.example.kingdom.world.IsometricMath
 import com.example.kingdom.world.WorldMapGenerator
 import kotlinx.coroutines.Dispatchers
@@ -173,6 +174,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var gameLoopJob: Job? = null
     private var elapsedGameSeconds = 0f
     private var economyTimer = 0f
+    private var ecologyTimer = 0f
+    private var wildlifeRespawnTimer = 0f
     private var aiAmbientTimer = 0f
     private var fogTimer = 0f
     private var autoSaveTimer = 0f
@@ -188,6 +191,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun stopAudioPlayback() = audio.stopMusic()
+
+    fun resumeAudioPlayback() = audio.startMusic()
 
     override fun onCleared() {
         super.onCleared()
@@ -682,6 +689,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun handleMapTap(gx: Int, gy: Int) {
         if (!WorldMapGenerator.isInBounds(gx, gy)) return
         val state = _uiState.value
+
+        val tappedGate = state.buildings.firstOrNull { it.x == gx && it.y == gy && it.faction == Faction.PLAYER && it.type in setOf(BuildingType.GATE, BuildingType.WOOD_GATE) }
+        if (tappedGate != null && !state.isDemolishMode && state.pendingBuildType == null && state.movingBuildingId == null) {
+            _uiState.update { cur -> cur.copy(buildings = cur.buildings.map { if (it.id == tappedGate.id) it.copy(isOpen = !it.isOpen) else it }) }
+            audio.play(SoundEffect.GATE)
+            showBanner(if (tappedGate.isOpen) "دروازه بسته شد؛ مسیر عبور مسدود است." else "دروازه باز شد؛ مردم و سربازان می‌توانند عبور کنند.")
+            return
+        }
 
         if (state.isDemolishMode) {
             val clicked = state.buildings.firstOrNull { it.x == gx && it.y == gy && it.faction == Faction.PLAYER }
@@ -1459,7 +1474,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (type == BuildingType.QUARRY) {
-            showBanner("«معدن سنگ» ساخته شد و ارابه گاو سنگ برای حمل سنگ اعزام گردید.")
+            showBanner("«معدن سنگ» ساخته شد؛ کارگر استخراج می‌کند و ارابه سنگ را به انبار می‌رساند.")
         } else if (type == BuildingType.HOUSE) {
             showBanner("«خانه رعیت» ساخته شد و ۲ کارگر آماده به کار اضافه شدند.")
         } else if (spec.workersRequired > 0) {
@@ -1757,7 +1772,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 val rem = t.resourceAmount - 50
                                 currentTiles[cutTile.y][cutTile.x] = if (rem <= 0) {
                                     felledTree = true
-                                    t.copy(terrain = TerrainType.GRASS, variant = 0, resourceAmount = 0)
+                                    t.copy(terrain = TerrainType.GRASS, variant = 0, resourceAmount = 0, regrowthTimerSeconds = 85f)
                                 } else {
                                     t.copy(resourceAmount = rem)
                                 }
@@ -1907,7 +1922,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val animals = KingdomAi.updateWildlife(dt, cur.animals, cur.tiles)
+        var animals = KingdomAi.updateWildlife(dt, cur.animals, currentTiles)
+        wildlifeRespawnTimer += dt
+        if (wildlifeRespawnTimer >= 48f) {
+            wildlifeRespawnTimer = 0f
+            animals = EcologySystem.replenishWildlife(animals, currentTiles, ::nextId, cur.mapSeed + cur.renderTick)
+        }
+        ecologyTimer += dt
+        if (ecologyTimer >= 1f) {
+            val nextEcologyTiles = EcologySystem.advanceForestRegrowth(currentTiles, buildings, ecologyTimer)
+            if (nextEcologyTiles !== currentTiles) {
+                currentTiles = nextEcologyTiles
+                tilesMutated = true
+            }
+            ecologyTimer = 0f
+        }
 
         var storyPanel = cur.storyPanel
         var storyChapter = cur.storyChapterIndex
