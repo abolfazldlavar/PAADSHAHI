@@ -220,6 +220,12 @@ enum class UnitOrderType {
     PATROL,
 }
 
+enum class FormationType(val titleFa: String) {
+    LINE("خطی"),
+    WEDGE("گوه‌ای"),
+    SQUARE("مربعی"),
+}
+
 enum class GameSpeed(val multiplier: Float, val labelFa: String) {
     PAUSED(0f, "توقف"),
     NORMAL(1f, "۱×"),
@@ -306,6 +312,8 @@ data class UnitEntity(
     val carryingWeapon: String? = null,
     val carryingAmount: Int = 0,
     val workTargetTile: GridPoint? = null,
+    val patrolStart: GridPoint? = null,
+    val patrolEnd: GridPoint? = null,
 )
 
 data class AnimalEntity(
