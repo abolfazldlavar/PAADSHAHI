@@ -56,6 +56,7 @@ import com.example.kingdom.save.SaveSlotSummary
 import com.example.kingdom.save.SavedBuildingDto
 import com.example.kingdom.save.SavedQuestDto
 import com.example.kingdom.save.SavedUnitDto
+import com.example.kingdom.save.SavedTileDto
 import com.example.kingdom.store.CheatCode
 import com.example.kingdom.store.PaymentGateway
 import com.example.kingdom.store.StoreBillingManager
@@ -2307,6 +2308,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         for (y in state.tiles.indices) for (x in state.tiles[y].indices) {
             if (state.tiles[y][x].fog != FogState.UNEXPLORED) explored.add(y * GameConstants.MAP_SIZE + x)
         }
+        val originalTiles = WorldMapGenerator.generate(state.mapSeed, state.selectedMap)
+        val changedTiles = buildList {
+            for (y in state.tiles.indices) for (x in state.tiles[y].indices) {
+                val current = state.tiles[y][x]
+                val original = originalTiles[y][x]
+                if (current.terrain != original.terrain || current.variant != original.variant ||
+                    current.resourceAmount != original.resourceAmount || current.regrowthTimerSeconds > 0f) {
+                    add(SavedTileDto(x, y, current.terrain.name, current.variant, current.resourceAmount, current.regrowthTimerSeconds))
+                }
+            }
+        }
         return KingdomSaveDto(
             schemaVersion = GameConstants.SAVE_SCHEMA_VERSION,
             mapSeed = state.mapSeed,
@@ -2331,9 +2343,41 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             unlockedTechIds = state.unlockedTechIds.toList(),
             unlockedAchievementIds = state.achievements.filter { it.unlocked }.map { it.id },
             quests = state.quests.map { SavedQuestDto(it.id, it.current, it.completed, it.claimed) },
-            buildings = state.buildings.map { SavedBuildingDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress) },
-            units = state.units.map { SavedUnitDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp) },
+            buildings = state.buildings.map {
+                SavedBuildingDto(
+                    id = it.id, type = it.type.name, faction = it.faction.name,
+                    x = it.x, y = it.y, hp = it.hp, maxHp = it.maxHp,
+                    level = it.level, buildProgress = it.buildProgress,
+                    assignedWorkerId = it.assignedWorkerId,
+                    assignedCartId = it.assignedCartId,
+                    quarryStoneBuffer = it.quarryStoneBuffer,
+                    isOpen = it.isOpen,
+                )
+            },
+            units = state.units.map {
+                SavedUnitDto(
+                    id = it.id, type = it.type.name, faction = it.faction.name,
+                    x = it.x, y = it.y, hp = it.hp, maxHp = it.maxHp,
+                    assignedBuildingId = it.assignedBuildingId,
+                    workerState = it.workerState.name,
+                    workTimer = it.workTimer,
+                    order = it.order.name,
+                    targetUnitId = it.targetUnitId,
+                    targetBuildingId = it.targetBuildingId,
+                    carryingLabelFa = it.carryingLabelFa,
+                    carryingResource = it.carryingResource?.name,
+                    carryingWeapon = it.carryingWeapon,
+                    carryingAmount = it.carryingAmount,
+                    workTargetX = it.workTargetTile?.x,
+                    workTargetY = it.workTargetTile?.y,
+                    patrolStartX = it.patrolStart?.x,
+                    patrolStartY = it.patrolStart?.y,
+                    patrolEndX = it.patrolEnd?.x,
+                    patrolEndY = it.patrolEnd?.y,
+                )
+            },
             exploredCoords = explored,
+            changedTiles = changedTiles,
         )
     }
 
@@ -2341,16 +2385,56 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val mode = runCatching { GameMode.valueOf(dto.gameMode) }.getOrDefault(GameMode.WAR)
         val template = runCatching { MapTemplate.valueOf(dto.mapTemplate) }.getOrDefault(MapTemplate.RIVER_VALLEY)
         val baseTiles = WorldMapGenerator.generate(dto.mapSeed, template)
+        for (saved in dto.changedTiles) {
+            if (WorldMapGenerator.isInBounds(saved.x, saved.y)) {
+                val fallbackTerrain = baseTiles[saved.y][saved.x].terrain
+                val terrain = runCatching { TerrainType.valueOf(saved.terrain) }.getOrDefault(fallbackTerrain)
+                baseTiles[saved.y][saved.x] = baseTiles[saved.y][saved.x].copy(
+                    terrain = terrain,
+                    variant = saved.variant,
+                    resourceAmount = saved.resourceAmount,
+                    regrowthTimerSeconds = saved.regrowthTimerSeconds,
+                )
+            }
+        }
         for (packed in dto.exploredCoords) {
             val y = packed / GameConstants.MAP_SIZE
             val x = packed % GameConstants.MAP_SIZE
             if (WorldMapGenerator.isInBounds(x, y)) baseTiles[y][x] = baseTiles[y][x].copy(fog = FogState.SHROUDED)
         }
         val buildings = dto.buildings.map {
-            BuildingEntity(it.id, runCatching { BuildingType.valueOf(it.type) }.getOrDefault(BuildingType.HOUSE), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress)
+            BuildingEntity(
+                id = it.id,
+                type = runCatching { BuildingType.valueOf(it.type) }.getOrDefault(BuildingType.HOUSE),
+                faction = runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER),
+                x = it.x, y = it.y, hp = it.hp, maxHp = it.maxHp,
+                level = it.level, buildProgress = it.buildProgress,
+                assignedWorkerId = it.assignedWorkerId,
+                assignedCartId = it.assignedCartId,
+                quarryStoneBuffer = it.quarryStoneBuffer,
+                isOpen = it.isOpen,
+            )
         }
         val units = dto.units.map {
-            UnitEntity(it.id, runCatching { UnitType.valueOf(it.type) }.getOrDefault(UnitType.SWORDSMAN), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp)
+            UnitEntity(
+                id = it.id,
+                type = runCatching { UnitType.valueOf(it.type) }.getOrDefault(UnitType.SWORDSMAN),
+                faction = runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER),
+                x = it.x, y = it.y, hp = it.hp, maxHp = it.maxHp,
+                assignedBuildingId = it.assignedBuildingId,
+                workerState = runCatching { WorkerTaskState.valueOf(it.workerState) }.getOrDefault(WorkerTaskState.IDLE),
+                workTimer = it.workTimer,
+                order = runCatching { UnitOrderType.valueOf(it.order) }.getOrDefault(UnitOrderType.IDLE),
+                targetUnitId = it.targetUnitId,
+                targetBuildingId = it.targetBuildingId,
+                carryingLabelFa = it.carryingLabelFa,
+                carryingResource = it.carryingResource?.let { name -> runCatching { ResourceType.valueOf(name) }.getOrNull() },
+                carryingWeapon = it.carryingWeapon,
+                carryingAmount = it.carryingAmount,
+                workTargetTile = if (it.workTargetX != null && it.workTargetY != null) GridPoint(it.workTargetX, it.workTargetY) else null,
+                patrolStart = if (it.patrolStartX != null && it.patrolStartY != null) GridPoint(it.patrolStartX, it.patrolStartY) else null,
+                patrolEnd = if (it.patrolEndX != null && it.patrolEndY != null) GridPoint(it.patrolEndX, it.patrolEndY) else null,
+            )
         }
         nextIdCounter = maxOf(buildings.maxOfOrNull { it.id } ?: 100, units.maxOfOrNull { it.id } ?: 100) + 10
         val animals = WorldMapGenerator.spawnWildlife(baseTiles, ::nextId, dto.mapSeed)
