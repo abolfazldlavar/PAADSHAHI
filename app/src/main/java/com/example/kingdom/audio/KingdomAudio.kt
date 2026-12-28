@@ -62,7 +62,7 @@ class KingdomAudio {
                 )
                 if (minBuffer <= 0) return@launch
                 val chunkFrames = 4410 // 100 ms; keeps cancellation and volume changes responsive
-                track = AudioTrack.Builder()
+                val createdTrack = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_GAME)
@@ -79,8 +79,8 @@ class KingdomAudio {
                     .setBufferSizeInBytes(maxOf(minBuffer, chunkFrames * 4 * 2))
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-
-                val audioTrack = track
+                track = createdTrack
+                val audioTrack = createdTrack
                 if (audioTrack.state != AudioTrack.STATE_INITIALIZED) return@launch
                 audioTrack.setVolume(1f)
                 audioTrack.play()
@@ -121,7 +121,7 @@ class KingdomAudio {
                         val beatT = beatFrame.toDouble() / sampleRate
                         val beatInBar = (phraseStep * 2 + localFrame / (sampleRate * 3 / 10)) % 8
                         var drum = 0.0
-                        if (beatInBar == 0L || beatInBar == 4L) {
+                        if (beatInBar == 0 || beatInBar == 4) {
                             val low = 58.0 + 34.0 * exp(-beatT * 24.0)
                             drum += sin(2.0 * PI * low * beatT) * exp(-beatT * 17.0) * 0.23
                         } else if (beatInBar == 2L || beatInBar == 6L) {
@@ -219,7 +219,7 @@ class KingdomAudio {
                         .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
                 }
 
-                track = AudioTrack.Builder()
+                val createdTrack = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_GAME)
@@ -236,7 +236,8 @@ class KingdomAudio {
                     .setBufferSizeInBytes(pcm.size * 2)
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
-                val audioTrack = track
+                track = createdTrack
+                val audioTrack = createdTrack
                 if (audioTrack.state != AudioTrack.STATE_INITIALIZED) return@launch
                 audioTrack.write(pcm, 0, pcm.size)
                 audioTrack.play()
