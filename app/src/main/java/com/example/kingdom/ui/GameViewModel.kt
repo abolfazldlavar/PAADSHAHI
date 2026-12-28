@@ -1392,13 +1392,41 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             var nextUnits = cur.units
             // Automatically dispatch an ox cart (for QUARRY) or idle worker right away for job buildings
             if (type == BuildingType.QUARRY) {
-                val spawnPos = findFreeAdjacentTile(gx, gy, cur.tiles, cur.buildings + newBuilding)
-                val oxCart = makeUnit(UnitType.OX_CART, Faction.PLAYER, spawnPos.x.toFloat(), spawnPos.y.toFloat()).copy(
+                // A quarry now has a dedicated miner and a separate ox cart hauler.
+                val workerIdx = nextUnits.indexOfFirst {
+                    it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
+                }
+                var assignedWorkerId: Int? = null
+                var workerTile: GridPoint? = null
+                if (workerIdx >= 0) {
+                    val worker = nextUnits[workerIdx]
+                    val site = resolveWorkSite(newBuilding, cur.tiles)
+                    val workerPath = Pathfinder.findPath(
+                        GridPoint(worker.x.toInt(), worker.y.toInt()), site,
+                        cur.tiles, cur.buildings + newBuilding, Faction.PLAYER, maxExpansions = 500,
+                    )
+                    nextUnits = nextUnits.toMutableList().also { list ->
+                        list[workerIdx] = worker.copy(
+                            assignedBuildingId = newBuilding.id,
+                            workerState = WorkerTaskState.WALK_TO_JOB,
+                            workTargetTile = site,
+                            path = workerPath,
+                            order = UnitOrderType.MOVE,
+                        )
+                    }
+                    assignedWorkerId = worker.id
+                    workerTile = GridPoint(worker.x.toInt(), worker.y.toInt())
+                }
+                val cartPos = findFreeAdjacentTile(
+                    gx, gy, cur.tiles, cur.buildings + newBuilding,
+                    exclude = workerTile?.let { setOf(it) } ?: emptySet(),
+                )
+                val cart = makeUnit(UnitType.OX_CART, Faction.PLAYER, cartPos.x.toFloat(), cartPos.y.toFloat()).copy(
                     assignedBuildingId = newBuilding.id,
                     workerState = WorkerTaskState.WALK_TO_JOB,
                 )
-                newBuilding = newBuilding.copy(assignedWorkerId = oxCart.id)
-                nextUnits = nextUnits + oxCart
+                newBuilding = newBuilding.copy(assignedWorkerId = assignedWorkerId, assignedCartId = cart.id)
+                nextUnits = nextUnits + cart
             } else if (spec.workersRequired > 0) {
                 val idleWorkerIdx = nextUnits.indexOfFirst {
                     it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
@@ -1667,43 +1695,68 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Clear dead worker references & auto-dispatch idle workers (or ox carts for QUARRY) to unstaffed job buildings
         val aliveIds = units.filter { it.faction == Faction.PLAYER }.map { it.id }.toSet()
         buildings = buildings.map { b ->
-            if (b.assignedWorkerId != null && b.assignedWorkerId !in aliveIds) b.copy(assignedWorkerId = null) else b
+            var cleaned = b
+            if (cleaned.assignedWorkerId != null && cleaned.assignedWorkerId !in aliveIds) cleaned = cleaned.copy(assignedWorkerId = null)
+            if (cleaned.assignedCartId != null && cleaned.assignedCartId !in aliveIds) cleaned = cleaned.copy(assignedCartId = null)
+            cleaned
         }
         val mutableUnits = units.toMutableList()
         buildings = buildings.map { b ->
-            if (b.faction == Faction.PLAYER && BuildingCatalog.of(b.type).workersRequired > 0 && b.assignedWorkerId == null) {
-                if (b.type == BuildingType.QUARRY) {
-                    val spawnPos = findFreeAdjacentTile(b.x, b.y, cur.tiles, buildings)
-                    val oxCart = makeUnit(UnitType.OX_CART, Faction.PLAYER, spawnPos.x.toFloat(), spawnPos.y.toFloat()).copy(
-                        assignedBuildingId = b.id,
-                        workerState = WorkerTaskState.WALK_TO_JOB,
-                    )
-                    mutableUnits.add(oxCart)
-                    b.copy(assignedWorkerId = oxCart.id)
-                } else {
+            if (b.faction == Faction.PLAYER && b.type == BuildingType.QUARRY && b.isComplete) {
+                var updated = b
+                val miner = updated.assignedWorkerId?.let { id -> mutableUnits.firstOrNull { it.id == id && it.type == UnitType.WORKER } }
+                if (miner == null) {
                     val idleIdx = mutableUnits.indexOfFirst {
                         it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
                     }
                     if (idleIdx >= 0) {
                         val w = mutableUnits[idleIdx]
-                        val workSite = resolveWorkSite(b, cur.tiles)
-                        val path = Pathfinder.findPath(
-                            GridPoint(w.x.toInt(), w.y.toInt()),
-                            workSite,
-                            cur.tiles,
-                            buildings,
-                            Faction.PLAYER,
-                            maxExpansions = 400,
-                        )
-                        mutableUnits[idleIdx] = w.copy(
-                            assignedBuildingId = b.id,
-                            workerState = WorkerTaskState.WALK_TO_JOB,
-                            path = path,
-                            order = UnitOrderType.MOVE,
-                        )
-                        b.copy(assignedWorkerId = w.id)
-                    } else b
+                        val site = resolveWorkSite(b, cur.tiles)
+                        val p = Pathfinder.findPath(GridPoint(w.x.toInt(), w.y.toInt()), site, cur.tiles, buildings, Faction.PLAYER, maxExpansions = 450)
+                        mutableUnits[idleIdx] = w.copy(assignedBuildingId = b.id, workerState = WorkerTaskState.WALK_TO_JOB, workTargetTile = site, path = p, order = UnitOrderType.MOVE)
+                        updated = updated.copy(assignedWorkerId = w.id)
+                    } else updated = updated.copy(assignedWorkerId = null)
                 }
+                val existingCart = updated.assignedCartId?.let { id -> mutableUnits.firstOrNull { it.id == id && it.type == UnitType.OX_CART } }
+                    ?: mutableUnits.firstOrNull { it.assignedBuildingId == b.id && it.type == UnitType.OX_CART }
+                if (existingCart == null) {
+                    val minerNow = updated.assignedWorkerId?.let { id -> mutableUnits.firstOrNull { it.id == id } }
+                    val exclude = minerNow?.let { setOf(GridPoint(it.x.toInt(), it.y.toInt())) } ?: emptySet()
+                    val pos = findFreeAdjacentTile(b.x, b.y, cur.tiles, buildings, exclude)
+                    val cart = makeUnit(UnitType.OX_CART, Faction.PLAYER, pos.x.toFloat(), pos.y.toFloat()).copy(
+                        assignedBuildingId = b.id,
+                        workerState = WorkerTaskState.WALK_TO_JOB,
+                    )
+                    mutableUnits.add(cart)
+                    updated = updated.copy(assignedCartId = cart.id)
+                } else {
+                    updated = updated.copy(assignedCartId = existingCart.id)
+                }
+                updated
+            } else if (b.faction == Faction.PLAYER && BuildingCatalog.of(b.type).workersRequired > 0 && b.assignedWorkerId == null) {
+                val idleIdx = mutableUnits.indexOfFirst {
+                    it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
+                }
+                if (idleIdx >= 0) {
+                    val w = mutableUnits[idleIdx]
+                    val workSite = resolveWorkSite(b, cur.tiles)
+                    val path = Pathfinder.findPath(
+                        GridPoint(w.x.toInt(), w.y.toInt()),
+                        workSite,
+                        cur.tiles,
+                        buildings,
+                        Faction.PLAYER,
+                        maxExpansions = 400,
+                    )
+                    mutableUnits[idleIdx] = w.copy(
+                        assignedBuildingId = b.id,
+                        workerState = WorkerTaskState.WALK_TO_JOB,
+                        workTargetTile = workSite,
+                        path = path,
+                        order = UnitOrderType.MOVE,
+                    )
+                    b.copy(assignedWorkerId = w.id)
+                } else b
             } else b
         }
 
@@ -1724,6 +1777,58 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 .filter { it.type == targetWarehouseType }
                 .minByOrNull { hypot((it.x - job.x).toFloat(), (it.y - job.y).toFloat()) }
                 ?: continue
+
+            // The ox cart does not mine: it waits at the quarry, collects the miner's stockpile,
+            // and visibly transports stone to the nearest resource warehouse.
+            if (job.type == BuildingType.QUARRY && u.type == UnitType.OX_CART) {
+                val mineDistance = hypot(u.x - (job.x + 0.5f), u.y - (job.y + 0.5f))
+                when (u.workerState) {
+                    WorkerTaskState.IDLE, WorkerTaskState.WALK_TO_JOB, WorkerTaskState.WORKING -> {
+                        val liveQuarry = buildings.firstOrNull { it.id == job.id } ?: job
+                        if (mineDistance <= 1.7f && liveQuarry.quarryStoneBuffer > 0) {
+                            val load = liveQuarry.quarryStoneBuffer.coerceAtMost(18)
+                            buildings = buildings.map { if (it.id == job.id) it.copy(quarryStoneBuffer = it.quarryStoneBuffer - load) else it }
+                            val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(warehouse.x, warehouse.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
+                            mutableUnits[i] = u.copy(
+                                workerState = WorkerTaskState.CARRY_TO_WAREHOUSE,
+                                workTimer = 0f,
+                                carryingLabelFa = "+$load سنگ",
+                                carryingResource = ResourceType.STONE,
+                                carryingAmount = load,
+                                path = route,
+                                order = UnitOrderType.MOVE,
+                            )
+                        } else if (mineDistance <= 1.7f) {
+                            mutableUnits[i] = u.copy(workerState = WorkerTaskState.WORKING, workTimer = 0.9f, path = emptyList(), order = UnitOrderType.IDLE)
+                        } else if (u.path.isEmpty()) {
+                            val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(job.x, job.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
+                            mutableUnits[i] = u.copy(workerState = WorkerTaskState.WALK_TO_JOB, path = route, order = UnitOrderType.MOVE)
+                        } else if (u.workerState == WorkerTaskState.WORKING) {
+                            mutableUnits[i] = u.copy(workTimer = (u.workTimer - dt).coerceAtLeast(0f))
+                        }
+                    }
+                    WorkerTaskState.CARRY_TO_WAREHOUSE -> {
+                        val distance = hypot(u.x - (warehouse.x + 0.5f), u.y - (warehouse.y + 0.5f))
+                        if (distance <= 1.7f) {
+                            resources = resources.add(ResourceType.STONE, u.carryingAmount, storageCap)
+                            if (settings.value.showFloatingNumbers) floats.add(FloatingText(nextId(), u.carryingLabelFa ?: "+سنگ", warehouse.x + 0.5f, warehouse.y + 0.3f, 1.4f, 1.4f, true))
+                            val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(job.x, job.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
+                            mutableUnits[i] = u.copy(
+                                workerState = WorkerTaskState.WALK_TO_JOB,
+                                carryingLabelFa = null,
+                                carryingResource = null,
+                                carryingAmount = 0,
+                                path = route,
+                                order = UnitOrderType.MOVE,
+                            )
+                        } else if (u.path.isEmpty()) {
+                            val route = Pathfinder.findPath(GridPoint(u.x.toInt(), u.y.toInt()), GridPoint(warehouse.x, warehouse.y), currentTiles, buildings, Faction.PLAYER, maxExpansions = 500)
+                            mutableUnits[i] = u.copy(path = route, order = UnitOrderType.MOVE)
+                        }
+                    }
+                }
+                continue
+            }
 
             val workSite = u.workTargetTile?.takeIf { pt ->
                 job.type != BuildingType.WOODCUTTER || currentTiles.getOrNull(pt.y)?.getOrNull(pt.x)?.terrain == TerrainType.FOREST
@@ -1791,7 +1896,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                     resource = ResourceType.WOOD,
                                 )
                             } else null
-                        if (prod != null) {
+                        if (job.type == BuildingType.QUARRY && u.type == UnitType.WORKER && prod?.resource == ResourceType.STONE) {
+                            // Miner fills the quarry buffer; only the assigned ox cart may transport it.
+                            buildings = buildings.map {
+                                if (it.id == job.id) it.copy(quarryStoneBuffer = (it.quarryStoneBuffer + prod.amount).coerceAtMost(90)) else it
+                            }
+                            mutableUnits[i] = u.copy(
+                                workerState = WorkerTaskState.WORKING,
+                                workTimer = 3.2f,
+                                workTargetTile = workSite,
+                                path = emptyList(),
+                                order = UnitOrderType.IDLE,
+                            )
+                        } else if (prod != null) {
                             val pathToWh = Pathfinder.findPath(
                                 GridPoint(u.x.toInt(), u.y.toInt()),
                                 GridPoint(warehouse.x, warehouse.y),
