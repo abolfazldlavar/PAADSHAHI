@@ -1799,6 +1799,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val existingCart = updated.assignedCartId?.let { id -> mutableUnits.firstOrNull { it.id == id && it.type == UnitType.OX_CART } }
                     ?: mutableUnits.firstOrNull { it.assignedBuildingId == b.id && it.type == UnitType.OX_CART }
+                    ?: mutableUnits.firstOrNull { it.faction == Faction.PLAYER && it.type == UnitType.OX_CART && it.assignedBuildingId == null }
                 if (existingCart == null) {
                     val minerNow = updated.assignedWorkerId?.let { id -> mutableUnits.firstOrNull { it.id == id } }
                     val exclude = minerNow?.let { setOf(GridPoint(it.x.toInt(), it.y.toInt())) } ?: emptySet()
@@ -1810,6 +1811,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     mutableUnits.add(cart)
                     updated = updated.copy(assignedCartId = cart.id)
                 } else {
+                    if (existingCart.assignedBuildingId != b.id) {
+                        val cartIndex = mutableUnits.indexOfFirst { it.id == existingCart.id }
+                        if (cartIndex >= 0) {
+                            val route = Pathfinder.findPath(
+                                GridPoint(existingCart.x.toInt(), existingCart.y.toInt()),
+                                GridPoint(b.x, b.y),
+                                cur.tiles,
+                                buildings,
+                                Faction.PLAYER,
+                                maxExpansions = 450,
+                            )
+                            mutableUnits[cartIndex] = existingCart.copy(
+                                assignedBuildingId = b.id,
+                                workerState = WorkerTaskState.WALK_TO_JOB,
+                                path = route,
+                                order = UnitOrderType.MOVE,
+                            )
+                        }
+                    }
                     updated = updated.copy(assignedCartId = existingCart.id)
                 }
                 updated
