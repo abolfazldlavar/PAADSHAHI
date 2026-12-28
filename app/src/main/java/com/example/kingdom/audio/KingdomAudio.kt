@@ -124,7 +124,7 @@ class KingdomAudio {
                         if (beatInBar == 0 || beatInBar == 4) {
                             val low = 58.0 + 34.0 * exp(-beatT * 24.0)
                             drum += sin(2.0 * PI * low * beatT) * exp(-beatT * 17.0) * 0.23
-                        } else if (beatInBar == 2L || beatInBar == 6L) {
+                        } else if (beatInBar == 2 || beatInBar == 6) {
                             drum += (sin(2.0 * PI * 410.0 * beatT) +
                                 0.35 * sin(2.0 * PI * 820.0 * beatT)) * exp(-beatT * 48.0) * 0.075
                         }
