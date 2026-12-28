@@ -6,6 +6,7 @@ import com.example.kingdom.core.BuildingEntity
 import com.example.kingdom.core.GameConstants
 import com.example.kingdom.core.TerrainType
 import com.example.kingdom.core.TileData
+import com.example.kingdom.core.UnitEntity
 import kotlin.random.Random
 import kotlin.math.hypot
 
@@ -18,11 +19,13 @@ object EcologySystem {
         tiles: Array<Array<TileData>>,
         buildings: List<BuildingEntity>,
         deltaSeconds: Float,
+        units: List<UnitEntity> = emptyList(),
     ): Array<Array<TileData>> {
         if (deltaSeconds <= 0f) return tiles
         var next = tiles
         var copied = false
         val occupied = buildings.asSequence().map { it.y * GameConstants.MAP_SIZE + it.x }.toHashSet()
+        units.forEach { occupied.add(it.y.toInt() * GameConstants.MAP_SIZE + it.x.toInt()) }
 
         for (y in tiles.indices) for (x in tiles[y].indices) {
             val tile = next[y][x]
