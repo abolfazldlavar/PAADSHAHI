@@ -495,7 +495,21 @@ fun WorldCanvas(
                 }
 
                 if (bld != null && (isVisible || bld.faction == Faction.PLAYER)) {
-                    val sprite = atlas.getBuilding(bld.type, bld.faction)
+                    // Draw shared masonry courses between adjacent wall/tower pieces before their sprites.
+                    val isFortSegment = bld.type in setOf(BuildingType.WALL, BuildingType.WOOD_WALL, BuildingType.WATCHTOWER, BuildingType.SQUARE_TOWER, BuildingType.ROUND_TOWER, BuildingType.WOOD_TOWER)
+                    if (isFortSegment) {
+                        for ((dx, dy) in listOf(1 to 0, 0 to 1)) {
+                            val neighbor = buildingsByCoord[(bld.y + dy) * GameConstants.MAP_SIZE + (bld.x + dx)]
+                            val neighborIsFort = neighbor != null && neighbor.faction == bld.faction &&
+                                neighbor.type in setOf(BuildingType.WALL, BuildingType.WOOD_WALL, BuildingType.WATCHTOWER, BuildingType.SQUARE_TOWER, BuildingType.ROUND_TOWER, BuildingType.WOOD_TOWER)
+                            if (neighborIsFort) {
+                                val end = IsometricMath.gridToScreen(bld.x + dx + 0.5f, bld.y + dy + 0.5f, cam, w, h)
+                                drawLine(Color(0xFF9D8B6D), Offset(cx, cy + 2f * z), Offset(end.x, end.y + 2f * z), 14f * z)
+                                drawLine(Color(0xFF6D604D), Offset(cx, cy + 2f * z), Offset(end.x, end.y + 2f * z), 2f * z)
+                            }
+                        }
+                    }
+                    val sprite = atlas.getBuilding(bld.type, bld.faction, bld.isOpen)
                     val isBeingMoved = bld.id == state.movingBuildingId
                     // Soft elongated directional sun-cast shadow projecting SE beneath completed structures
                     if (bld.isComplete && !isBeingMoved) {
