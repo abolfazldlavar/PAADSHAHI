@@ -253,6 +253,8 @@ data class TileData(
     val elevation: Int = 0,
     val fog: FogState = FogState.UNEXPLORED,
     val resourceAmount: Int = 0,
+    /** Countdown to natural regrowth; regrowth is planted on a nearby empty tile, never this stump tile. */
+    val regrowthTimerSeconds: Float = 0f,
 )
 
 data class BuildingEntity(
@@ -269,6 +271,9 @@ data class BuildingEntity(
     val rallyX: Int = x,
     val rallyY: Int = y,
     val assignedWorkerId: Int? = null,
+    val assignedCartId: Int? = null,
+    val quarryStoneBuffer: Int = 0,
+    val isOpen: Boolean = false,
     val npcSpawnTimer: Float = -1f, // > 0 countdown for HOUSE to spawn woman & child; -2 = already spawned
     val fortUpgradeLevel: Int = 0,
     val treasuryUpgradeLevel: Int = 0,
