@@ -52,3 +52,19 @@ base64 -w 0 my-upload-key.jks > keystore.b64
 ```
 سپس محتوای `keystore.b64` را در `RELEASE_KEYSTORE_BASE64` قرار دهید، فایل `keystore.b64` را پاک کنید و از `my-upload-key.jks` و رمزهای آن نسخه پشتیبان آفلاین بگیرید.
 
+
+
+## Audio asset size optimization
+
+The source audio remains lossless PCM WAV in the repository. Before Debug and Release CI builds,
+`scripts/compress-audio-assets.sh` converts the WAV files in `app/src/main/res/raw/` to
+stereo 44.1 kHz Ogg Vorbis (quality 4), then removes the WAV copies from that temporary build
+workspace. The resource basenames stay unchanged, so existing `R.raw.*` references continue
+to work with Android's Ogg decoder. For a local optimized build, install FFmpeg and run:
+
+```bash
+bash scripts/compress-audio-assets.sh
+./gradlew :app:assembleDebug
+```
+
+The conversion is lossy; keep the original WAV files in version control as the source masters.
