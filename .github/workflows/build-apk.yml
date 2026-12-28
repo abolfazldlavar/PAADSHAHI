@@ -83,6 +83,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install FFmpeg and compress audio resources
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          bash scripts/compress-audio-assets.sh
+
       - name: Validate required Release Secrets (no secret values logged)
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
