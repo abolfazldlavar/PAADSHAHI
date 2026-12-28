@@ -4,6 +4,7 @@ import com.example.kingdom.buildings.BuildingCatalog
 import com.example.kingdom.core.BuildingEntity
 import com.example.kingdom.core.BuildingType
 import com.example.kingdom.core.Faction
+import com.example.kingdom.core.GameConstants
 import com.example.kingdom.core.FloatingText
 import com.example.kingdom.core.GridPoint
 import com.example.kingdom.core.ProjectileEntity
