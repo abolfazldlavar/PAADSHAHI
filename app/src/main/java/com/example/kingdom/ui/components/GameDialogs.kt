@@ -18,14 +18,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,11 +38,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,6 +69,8 @@ import com.example.kingdom.core.ResourceType
 import com.example.kingdom.core.StoryPanel
 import com.example.kingdom.core.TaxLevel
 import com.example.kingdom.save.SaveSlotSummary
+import com.example.kingdom.store.CheatCode
+import com.example.kingdom.store.StoreState
 import com.example.kingdom.ui.GameUiState
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BrightGold
@@ -128,6 +139,8 @@ fun PauseDialog(
     onOpenSettings: () -> Unit,
     onOpenHelp: () -> Unit,
     onReturnMenu: () -> Unit,
+    onOpenStore: () -> Unit = {},
+    showAdBanner: Boolean = false,
 ) {
     KingdomDialogFrame(title = "منوی توقف", onDismiss = onResume) {
         Button(onClick = onResume, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("resume_button")) {
@@ -141,6 +154,15 @@ fun PauseDialog(
             }
             OutlinedButton(onClick = onOpenSaves, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text("ذخیره / بازیابی", maxLines = 1)
+            }
+            Button(
+                onClick = onOpenStore,
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalGold, contentColor = ObsidianWood),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pause_store_button"),
+            ) {
+                Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("فروشگاه", maxLines = 1, fontWeight = FontWeight.Bold)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -158,6 +180,49 @@ fun PauseDialog(
             ) {
                 Text("منوی اصلی", maxLines = 1)
             }
+        }
+        if (showAdBanner) {
+            RemovableAdBanner(onRemoveAdsClick = onOpenStore)
+        }
+    }
+}
+
+@Composable
+fun RemovableAdBanner(
+    onRemoveAdsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onRemoveAdsClick,
+        shape = RoundedCornerShape(10.dp),
+        color = ObsidianWood.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, BronzeHighlight.copy(alpha = 0.8f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("ad_banner_strip"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.Campaign, contentDescription = "تبلیغات", tint = BrightGold, modifier = Modifier.size(18.dp))
+            Text(
+                text = "تبلیغات نمایشی — با خرید «حذف تبلیغات» در فروشگاه برداشته می‌شود",
+                style = MaterialTheme.typography.labelSmall,
+                color = ParchmentMuted,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "حذف",
+                style = MaterialTheme.typography.labelMedium,
+                color = BrightGold,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
@@ -718,7 +783,13 @@ fun SettingsDialog(
     settings: GameSettings,
     onUpdate: (GameSettings) -> Unit,
     onDismiss: () -> Unit,
+    storeState: StoreState = StoreState(),
+    onApplyCheat: (String) -> Pair<Boolean, String> = { false to "کدهای تقلب قفل است." },
+    onOpenStore: () -> Unit = {},
 ) {
+    var cheatInput by remember { mutableStateOf("") }
+    var cheatFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
     KingdomDialogFrame(title = "تنظیمات گرافیک، صدا و بازی", onDismiss = onDismiss) {
         // Graphics Quality
         Text("کیفیت گرافیکی:", style = MaterialTheme.typography.titleSmall, color = BrightGold)
@@ -796,6 +867,190 @@ fun SettingsDialog(
             onValueChange = { onUpdate(settings.copy(cameraPanSensitivity = it)) },
             valueRange = 0.5f..2.0f,
         )
+
+        HorizontalDivider(color = StoneBorder.copy(alpha = 0.8f), modifier = Modifier.padding(vertical = 4.dp))
+
+        // Cheat Codes Section (strictly locked until purchased in Store)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = if (storeState.cheatsUnlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                contentDescription = if (storeState.cheatsUnlocked) "کدهای تقلب باز" else "کدهای تقلب قفل",
+                tint = if (storeState.cheatsUnlocked) HealthyGreen else AlertRed,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = if (storeState.cheatsUnlocked) "کدهای تقلب (فعال)" else "کدهای تقلب (قفل — نیازمند خرید)",
+                style = MaterialTheme.typography.titleSmall,
+                color = if (storeState.cheatsUnlocked) HealthyGreen else BrightGold,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        if (!storeState.cheatsUnlocked) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = CrimsonBanner.copy(alpha = 0.16f),
+                border = BorderStroke(1.2.dp, AlertRed.copy(alpha = 0.75f)),
+                modifier = Modifier.fillMaxWidth().testTag("cheats_locked_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "تا زمانی که بسته «فعال‌سازی کدهای تقلب» از فروشگاه خریداری نشود، هیچ‌کدام از ۸ کد تقلب کار نمی‌کند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ParchmentCream,
+                    )
+                    OutlinedTextField(
+                        value = cheatInput,
+                        onValueChange = { cheatInput = it },
+                        enabled = false,
+                        singleLine = true,
+                        label = { Text("کد تقلب (قفل است)") },
+                        modifier = Modifier.fillMaxWidth().testTag("cheat_code_input"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { cheatFeedback = onApplyCheat(cheatInput) },
+                            enabled = false,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("apply_cheat_button"),
+                        ) {
+                            Text("اعمال کد")
+                        }
+                        Button(
+                            onClick = onOpenStore,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RoyalGold,
+                                contentColor = ObsidianWood,
+                            ),
+                            modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("unlock_cheats_store_button"),
+                        ) {
+                            Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("باز کردن فروشگاه", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = ObsidianWood.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, HealthyGreen.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth().testTag("cheats_unlocked_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = cheatInput,
+                            onValueChange = { cheatInput = it },
+                            singleLine = true,
+                            label = { Text("ورود کد تقلب") },
+                            placeholder = { Text("مثلاً GOLD500") },
+                            modifier = Modifier.weight(1f).testTag("cheat_code_input"),
+                        )
+                        Button(
+                            onClick = {
+                                val res = onApplyCheat(cheatInput)
+                                cheatFeedback = res
+                                if (res.first) cheatInput = ""
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HealthyGreen,
+                                contentColor = ObsidianWood,
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("apply_cheat_button"),
+                        ) {
+                            Text("اعمال کد", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    cheatFeedback?.let { (ok, msg) ->
+                        Surface(
+                            color = if (ok) HealthyGreen.copy(alpha = 0.16f) else AlertRed.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(0.8.dp, if (ok) HealthyGreen else AlertRed),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (ok) HealthyGreen else AlertRed,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "برای انتخاب سریع روی هر کد ضربه بزنید:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ParchmentMuted,
+                    )
+                    CheatCode.entries.forEach { cheat ->
+                        Surface(
+                            onClick = { cheatInput = cheat.code },
+                            shape = RoundedCornerShape(8.dp),
+                            color = WalnutElevated,
+                            border = BorderStroke(0.8.dp, StoneBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("cheat_item_${cheat.code.lowercase()}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        cheat.titleFa,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = BrightGold,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        cheat.descFa,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ParchmentMuted,
+                                    )
+                                }
+                                Surface(
+                                    color = ObsidianWood,
+                                    shape = RoundedCornerShape(5.dp),
+                                    border = BorderStroke(0.8.dp, RoyalGold.copy(alpha = 0.7f)),
+                                ) {
+                                    Text(
+                                        cheat.code,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ParchmentCream,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

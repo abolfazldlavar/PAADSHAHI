@@ -15,5 +15,23 @@
 .cxx
 local.properties
 .env
+.env.*
+!.env.example
 debug.keystore
 .android-preview/
+
+# Release signing keystores, private keys & credentials (NEVER commit!)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.idsig
+my-upload-key.jks
+signing.properties
+keystore.properties
+.signing/
+*.apk
+*.aab
+

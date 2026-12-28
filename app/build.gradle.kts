@@ -20,6 +20,13 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val bazaarKey = (project.findProperty("BAZAAR_RSA_PUBLIC_KEY") as? String)
+      ?: System.getenv("BAZAAR_RSA_PUBLIC_KEY") ?: ""
+    val myketKey = (project.findProperty("MYKET_RSA_PUBLIC_KEY") as? String)
+      ?: System.getenv("MYKET_RSA_PUBLIC_KEY") ?: ""
+    buildConfigField("String", "BAZAAR_RSA_PUBLIC_KEY", "\"${bazaarKey.replace("\"", "\\\"")}\"")
+    buildConfigField("String", "MYKET_RSA_PUBLIC_KEY", "\"${myketKey.replace("\"", "\\\"")}\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

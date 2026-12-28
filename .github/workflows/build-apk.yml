@@ -3,12 +3,23 @@ name: Build Android APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      build_release:
+        description: 'Build signed Release APK & AAB (requires GitHub Release Secrets)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
-  build-apk:
+  build-debug:
+    name: Build & Test Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -42,12 +53,108 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Run Unit Tests & Build Debug APK
+        # Optional store keys do NOT block Debug builds when missing.
+        env:
+          BAZAAR_RSA_PUBLIC_KEY: ${{ secrets.BAZAAR_RSA_PUBLIC_KEY }}
+          MYKET_RSA_PUBLIC_KEY: ${{ secrets.MYKET_RSA_PUBLIC_KEY }}
+        run: ./gradlew :app:testDebugUnitTest assembleDebug --no-daemon
 
-      - name: Upload APK artifact
+      - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Padeshahi-Debug-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
+
+  build-release:
+    name: Build Signed Release APK & AAB
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release)
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required Release Secrets (no secret values logged)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          BAZAAR_RSA_PUBLIC_KEY: ${{ secrets.BAZAAR_RSA_PUBLIC_KEY }}
+          MYKET_RSA_PUBLIC_KEY: ${{ secrets.MYKET_RSA_PUBLIC_KEY }}
+          REQUIRE_STORE_KEYS: ${{ vars.REQUIRE_STORE_KEYS }}
+        run: |
+          set +x
+          MISSING=0
+          for VAR_NAME in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_PASSWORD; do
+            if [ -z "${!VAR_NAME}" ]; then
+              echo "::error::Missing required GitHub Secret: ${VAR_NAME}"
+              MISSING=1
+            fi
+          done
+          if [ "${REQUIRE_STORE_KEYS}" = "true" ]; then
+            for STORE_VAR in BAZAAR_RSA_PUBLIC_KEY MYKET_RSA_PUBLIC_KEY; do
+              if [ -z "${!STORE_VAR}" ]; then
+                echo "::error::Missing required store billing key (REQUIRE_STORE_KEYS=true): ${STORE_VAR}"
+                MISSING=1
+              fi
+            done
+          else
+            if [ -z "${BAZAAR_RSA_PUBLIC_KEY}" ]; then
+              echo "::warning::BAZAAR_RSA_PUBLIC_KEY is not set; Cafe Bazaar billing will stay in sandbox mode."
+            fi
+            if [ -z "${MYKET_RSA_PUBLIC_KEY}" ]; then
+              echo "::warning::MYKET_RSA_PUBLIC_KEY is not set; Myket billing will stay in sandbox mode."
+            fi
+          fi
+          if [ "${MISSING}" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode Release Keystore outside repository
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set +x
+          KEYSTORE_FILE="${RUNNER_TEMP}/my-upload-key.jks"
+          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+          chmod 600 "${KEYSTORE_FILE}"
+          echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "${GITHUB_ENV}"
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
+      - name: Build Signed Release APK & AAB
+        env:
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          BAZAAR_RSA_PUBLIC_KEY: ${{ secrets.BAZAAR_RSA_PUBLIC_KEY }}
+          MYKET_RSA_PUBLIC_KEY: ${{ secrets.MYKET_RSA_PUBLIC_KEY }}
+        run: |
+          set +x
+          ./gradlew assembleRelease bundleRelease --no-daemon
+
+      - name: Upload Release APK & AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Padeshahi-Release-Signed
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Securely delete decoded keystore from runner
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/my-upload-key.jks"

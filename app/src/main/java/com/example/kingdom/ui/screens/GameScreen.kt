@@ -41,6 +41,7 @@ import com.example.kingdom.core.GameSettings
 import com.example.kingdom.core.GameSpeed
 import com.example.kingdom.core.MatchOutcome
 import com.example.kingdom.save.SaveSlotSummary
+import com.example.kingdom.store.StoreState
 import com.example.kingdom.ui.ActivePanel
 import com.example.kingdom.ui.GameUiState
 import com.example.kingdom.ui.GameViewModel
@@ -59,6 +60,7 @@ import com.example.kingdom.ui.components.ResourceBar
 import com.example.kingdom.ui.components.SaveSlotsDialog
 import com.example.kingdom.ui.components.SettingsDialog
 import com.example.kingdom.ui.components.StockpileDialog
+import com.example.kingdom.ui.components.StoreDialog
 import com.example.kingdom.ui.components.StoryComicDialog
 import com.example.kingdom.ui.components.StrongholdBottomDock
 import com.example.kingdom.ui.components.TechDialog
@@ -72,6 +74,7 @@ import com.example.ui.theme.WalnutSurface
 fun GameScreen(
     state: GameUiState,
     settings: GameSettings,
+    storeState: StoreState,
     saveSummaries: List<SaveSlotSummary>,
     viewModel: GameViewModel,
 ) {
@@ -123,6 +126,7 @@ fun GameScreen(
                     },
                     onOpenPause = viewModel::togglePause,
                     onOpenAdvisor = { viewModel.setPanel(ActivePanel.ADVISOR) },
+                    onOpenStore = { viewModel.setPanel(ActivePanel.STORE) },
                 )
 
                 AnimatedVisibility(
@@ -362,6 +366,8 @@ fun GameScreen(
                 onOpenSettings = { viewModel.setPanel(ActivePanel.SETTINGS) },
                 onOpenHelp = { viewModel.setPanel(ActivePanel.HELP) },
                 onReturnMenu = viewModel::returnToMenu,
+                onOpenStore = { viewModel.setPanel(ActivePanel.STORE) },
+                showAdBanner = !storeState.adsRemoved,
             )
             ActivePanel.LEDGER -> LedgerDialog(
                 state = state,
@@ -395,6 +401,18 @@ fun GameScreen(
             ActivePanel.SETTINGS -> SettingsDialog(
                 settings = settings,
                 onUpdate = viewModel::updateSettings,
+                onDismiss = viewModel::closePanel,
+                storeState = storeState,
+                onApplyCheat = viewModel::applyCheatCode,
+                onOpenStore = { viewModel.setPanel(ActivePanel.STORE) },
+            )
+            ActivePanel.STORE -> StoreDialog(
+                storeState = storeState,
+                hasActiveMatch = state.hasActiveMatch,
+                onSelectGateway = viewModel::selectPaymentGateway,
+                onStartNativeBilling = viewModel::rememberPendingBillingIntent,
+                onCompletePurchase = viewModel::completeStorePurchase,
+                onClaimVault = viewModel::claimVaultRewards,
                 onDismiss = viewModel::closePanel,
             )
             ActivePanel.HELP -> HelpDialog(onDismiss = viewModel::closePanel)

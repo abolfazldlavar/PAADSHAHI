@@ -67,6 +67,7 @@ import com.example.kingdom.core.GameMode
 import com.example.kingdom.core.GamePath
 import com.example.kingdom.core.MapTemplate
 import com.example.kingdom.core.StoryCampaign
+import com.example.kingdom.ui.components.RemovableAdBanner
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.BronzeFrame
 import com.example.ui.theme.BronzeHighlight
@@ -109,6 +110,8 @@ fun MainMenuScreen(
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenHelp: () -> Unit,
+    onOpenStore: () -> Unit = {},
+    adsRemoved: Boolean = false,
 ) {
     var step by remember { mutableStateOf(MenuStep.ROOT) }
     var chosenChapter by remember { mutableIntStateOf(0) }
@@ -125,8 +128,10 @@ fun MainMenuScreen(
     when (step) {
         MenuStep.ROOT -> RootBannerMenu(
             hasContinue = hasContinue,
+            adsRemoved = adsRemoved,
             onPlay = { step = MenuStep.PATH },
             onContinue = onContinue,
+            onOpenStore = onOpenStore,
             onOpenSaves = onOpenSaves,
             onOpenSettings = onOpenSettings,
             onOpenAbout = onOpenAbout,
@@ -173,8 +178,10 @@ fun MainMenuScreen(
 @Composable
 private fun RootBannerMenu(
     hasContinue: Boolean,
+    adsRemoved: Boolean,
     onPlay: () -> Unit,
     onContinue: () -> Unit,
+    onOpenStore: () -> Unit,
     onOpenSaves: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -275,10 +282,23 @@ private fun RootBannerMenu(
                     if (hasContinue) {
                         OrnateBronzeButton("ادامه پادشاهی", "continue_game_button", false, onContinue)
                     }
+                    OrnateBronzeButton("فروشگاه", "menu_store_button", false, onOpenStore)
                     OrnateBronzeButton("بارگذاری ذخیره", "menu_saves_button", false, onOpenSaves)
                     OrnateBronzeButton("تنظیمات", "menu_settings_button", false, onOpenSettings)
                     OrnateBronzeButton("درباره بازی", "menu_about_button", false, onOpenAbout)
                     OrnateBronzeButton("راهنما", "menu_help_button", false, onOpenHelp)
+                }
+            }
+
+            if (!adsRemoved) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(start = 16.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    RemovableAdBanner(onRemoveAdsClick = onOpenStore)
                 }
             }
         }

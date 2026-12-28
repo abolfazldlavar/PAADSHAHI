@@ -223,7 +223,7 @@ object BuildingCatalog {
         // --- TOWN, FAITH & FEAR/GOOD ---
         BuildingType.HOUSE to BuildingSpec(
             BuildingType.HOUSE, 30, 18, 0, 0, 160, 3.5f, popCapacity = 8, visionRadius = 4,
-            summaryFa = "خانه روستایی برای اسکان شهروندان.", productionNoteFa = "+۸ ظرفیت جمعیت",
+            summaryFa = "خانه روستایی برای اسکان شهروندان و افزودن کارگر.", productionNoteFa = "+۸ ظرفیت جمعیت • +۲ کارگر آماده به کار",
         ),
         BuildingType.INN to BuildingSpec(
             BuildingType.INN, 65, 25, 10, 0, 220, 5f, workersRequired = 1, fearDelta = -1,

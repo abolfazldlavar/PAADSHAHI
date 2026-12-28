@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.SentimentSatisfied
 import androidx.compose.material.icons.filled.SentimentVeryDissatisfied
 import androidx.compose.material.icons.filled.SetMeal
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +77,7 @@ fun ResourceBar(
     onToggleSpeed: () -> Unit,
     onOpenPause: () -> Unit,
     onOpenAdvisor: () -> Unit = {},
+    onOpenStore: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val r = state.resources
@@ -128,6 +130,19 @@ fun ResourceBar(
                     imageVector = Icons.Filled.Lightbulb,
                     contentDescription = "راهنما و کمک",
                     tint = Color(0xFFFFDE6A),
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+
+            // In-app Store button (48dp touch target)
+            IconButton(
+                onClick = onOpenStore,
+                modifier = Modifier.testTag("store_top_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Storefront,
+                    contentDescription = "فروشگاه",
+                    tint = BrightGold,
                     modifier = Modifier.size(21.dp),
                 )
             }

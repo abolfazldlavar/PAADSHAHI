@@ -25,3 +25,30 @@ chmod +x gradlew
 - زنجیره تولید گندم ← آسیاب ← نانوایی، مالیات، رضایت عمومی و بازار تجارت کاروانی
 - ۶ واحد رزمی با مسیریابی A*، دکمه **انتخاب همه** و **لغو انتخاب**
 - مه جنگ، چرخه شب و روز، مأموریت‌ها، فناوری‌ها و ذخیره چنداسلاتی
+
+## کلیدها، امضای Release و تنظیمات GitHub Secrets
+برای انتشار رسمی در **کافه‌بازار** و **مایکت**، فایل کلید خصوصی و رمزها هرگز نباید در Git ذخیره شوند.
+
+### GitHub Repository Secrets
+| نام Secret | ضروری؟ | توضیح |
+|---|---|---|
+| `RELEASE_KEYSTORE_BASE64` | بله (Release) | خروجی `base64 -w 0 my-upload-key.jks` با `alias=upload` |
+| `RELEASE_STORE_PASSWORD` | بله (Release) | رمز فایل Keystore انتشار |
+| `RELEASE_KEY_PASSWORD` | بله (Release) | رمز کلید خصوصی با نام مستعار `upload` |
+| `BAZAAR_RSA_PUBLIC_KEY` | اختیاری (در Debug) / ضروری برای پرداخت واقعی کافه‌بازار | کلید عمومی RSA دریافت‌شده از پنل توسعه‌دهندگان کافه‌بازار |
+| `MYKET_RSA_PUBLIC_KEY` | اختیاری (در Debug) / ضروری برای پرداخت واقعی مایکت | کلید عمومی RSA دریافت‌شده از پنل توسعه‌دهندگان مایکت |
+
+### GitHub Repository Variables
+| نام Variable | مقدار پیش‌فرض | توضیح |
+|---|---|---|
+| `REQUIRE_STORE_KEYS` | `false` | اگر `true` باشد، در نبود `BAZAAR_RSA_PUBLIC_KEY` یا `MYKET_RSA_PUBLIC_KEY` بیلد Release متوقف می‌شود |
+
+### ساخت کلید انتشار دائمی روی سیستم شخصی
+```bash
+keytool -genkeypair -storetype PKCS12 -keystore my-upload-key.jks \
+  -alias upload -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=PAADSHAHI Release, O=PAADSHAHI, C=IR"
+base64 -w 0 my-upload-key.jks > keystore.b64
+```
+سپس محتوای `keystore.b64` را در `RELEASE_KEYSTORE_BASE64` قرار دهید، فایل `keystore.b64` را پاک کنید و از `my-upload-key.jks` و رمزهای آن نسخه پشتیبان آفلاین بگیرید.
+

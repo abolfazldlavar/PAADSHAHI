@@ -4,11 +4,15 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.kingdom.core.GameConstants
 import com.example.kingdom.core.GameSettings
 import com.example.kingdom.core.GraphicsQuality
+import com.example.kingdom.store.PaymentGateway
+import com.example.kingdom.store.StoreState
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.Flow
@@ -72,6 +76,21 @@ class SaveRepository(
         )
     }
 
+    val storeStateFlow: Flow<StoreState> = context.kingdomSettingsStore.data.map { prefs ->
+        val pendingCsv = prefs[KEY_STORE_PENDING_SKUS] ?: ""
+        StoreState(
+            adsRemoved = prefs[KEY_STORE_ADS_REMOVED] ?: false,
+            cheatsUnlocked = prefs[KEY_STORE_CHEATS_UNLOCKED] ?: false,
+            selectedGateway = runCatching {
+                PaymentGateway.valueOf(prefs[KEY_STORE_GATEWAY] ?: PaymentGateway.BAZAAR.name)
+            }.getOrDefault(PaymentGateway.BAZAAR),
+            ownedNonConsumables = prefs[KEY_STORE_OWNED] ?: emptySet(),
+            vaultGold = prefs[KEY_STORE_VAULT_GOLD] ?: 0,
+            pendingItemSkus = if (pendingCsv.isBlank()) emptyList() else pendingCsv.split(',').filter { it.isNotBlank() },
+            totalPurchases = prefs[KEY_STORE_TOTAL_PURCHASES] ?: 0,
+        )
+    }
+
     suspend fun saveGame(slotId: Int, title: String, dto: KingdomSaveDto) {
         val json = adapter.toJson(dto)
         dao.upsertSlot(
@@ -121,6 +140,18 @@ class SaveRepository(
         }
     }
 
+    suspend fun updateStoreState(state: StoreState) {
+        context.kingdomSettingsStore.edit { prefs ->
+            prefs[KEY_STORE_ADS_REMOVED] = state.adsRemoved
+            prefs[KEY_STORE_CHEATS_UNLOCKED] = state.cheatsUnlocked
+            prefs[KEY_STORE_GATEWAY] = state.selectedGateway.name
+            prefs[KEY_STORE_OWNED] = state.ownedNonConsumables
+            prefs[KEY_STORE_VAULT_GOLD] = state.vaultGold.coerceAtLeast(0)
+            prefs[KEY_STORE_PENDING_SKUS] = state.pendingItemSkus.joinToString(",")
+            prefs[KEY_STORE_TOTAL_PURCHASES] = state.totalPurchases.coerceAtLeast(0)
+        }
+    }
+
     companion object {
         private val KEY_GFX = stringPreferencesKey("graphics_quality")
         private val KEY_SOUND = booleanPreferencesKey("sound_enabled")
@@ -135,5 +166,13 @@ class SaveRepository(
         private val KEY_AUTO_SAVE = booleanPreferencesKey("auto_save_enabled")
         private val KEY_PAN_SENS = floatPreferencesKey("camera_pan_sensitivity")
         private val KEY_FLOATING = booleanPreferencesKey("show_floating_numbers")
+
+        private val KEY_STORE_ADS_REMOVED = booleanPreferencesKey("store_ads_removed")
+        private val KEY_STORE_CHEATS_UNLOCKED = booleanPreferencesKey("store_cheats_unlocked")
+        private val KEY_STORE_GATEWAY = stringPreferencesKey("store_gateway")
+        private val KEY_STORE_OWNED = stringSetPreferencesKey("store_owned_non_consumables")
+        private val KEY_STORE_VAULT_GOLD = intPreferencesKey("store_vault_gold")
+        private val KEY_STORE_PENDING_SKUS = stringPreferencesKey("store_pending_skus")
+        private val KEY_STORE_TOTAL_PURCHASES = intPreferencesKey("store_total_purchases")
     }
 }

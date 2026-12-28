@@ -54,6 +54,12 @@ import com.example.kingdom.save.SaveSlotSummary
 import com.example.kingdom.save.SavedBuildingDto
 import com.example.kingdom.save.SavedQuestDto
 import com.example.kingdom.save.SavedUnitDto
+import com.example.kingdom.store.CheatCode
+import com.example.kingdom.store.PaymentGateway
+import com.example.kingdom.store.StoreBillingManager
+import com.example.kingdom.store.StoreCatalog
+import com.example.kingdom.store.StoreReward
+import com.example.kingdom.store.StoreState
 import com.example.kingdom.world.CameraState
 import com.example.kingdom.world.IsometricMath
 import com.example.kingdom.world.WorldMapGenerator
@@ -73,7 +79,7 @@ import kotlin.math.hypot
 
 enum class AppScreen { MENU, GAME }
 
-enum class ActivePanel { NONE, BUILD, ARMY, INFO, MARKET, TECH, QUESTS, PAUSE, SAVES, SETTINGS, HELP, ADVISOR, LEDGER, ABOUT, STOCKPILE, GRANARY, ARMOURY, KEEP }
+enum class ActivePanel { NONE, BUILD, ARMY, INFO, MARKET, TECH, QUESTS, PAUSE, SAVES, SETTINGS, HELP, ADVISOR, LEDGER, ABOUT, STOCKPILE, GRANARY, ARMOURY, KEEP, STORE }
 
 data class GameUiState(
     val screen: AppScreen = AppScreen.MENU,
@@ -138,6 +144,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     val settings: StateFlow<GameSettings> = saveRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GameSettings())
+
+    val storeState: StateFlow<StoreState> = saveRepo.storeStateFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StoreState())
+
+    private val _pendingBillingSku = MutableStateFlow<String?>(null)
+    val pendingBillingSku: StateFlow<String?> = _pendingBillingSku.asStateFlow()
+
+    private val _pendingBillingGateway = MutableStateFlow(PaymentGateway.BAZAAR)
+    val pendingBillingGateway: StateFlow<PaymentGateway> = _pendingBillingGateway.asStateFlow()
 
     private val _uiState = MutableStateFlow(GameUiState())
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
@@ -964,6 +979,274 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) { saveRepo.updateSettings(cleaned) }
     }
 
+    fun selectPaymentGateway(gateway: PaymentGateway) {
+        audio.play(SoundEffect.CLICK)
+        val updated = storeState.value.copy(selectedGateway = gateway)
+        viewModelScope.launch(Dispatchers.IO) { saveRepo.updateStoreState(updated) }
+    }
+
+    fun rememberPendingBillingIntent(sku: String, gateway: PaymentGateway) {
+        _pendingBillingSku.value = sku
+        _pendingBillingGateway.value = gateway
+    }
+
+    fun clearPendingBillingIntent() {
+        _pendingBillingSku.value = null
+    }
+
+    fun verifyAndFinishNativeBilling(
+        sku: String,
+        signedData: String,
+        signature: String,
+        gateway: PaymentGateway,
+    ): Boolean {
+        val verified = StoreBillingManager.verifyPurchaseSignature(gateway, signedData, signature)
+        _pendingBillingSku.value = null
+        if (!verified) {
+            showBanner("اعتبارسنجی امضای خرید درگاه ${gateway.titleFa} ناموفق بود.")
+            return false
+        }
+        completeStorePurchase(sku = sku, isSandbox = false)
+        return true
+    }
+
+    fun completeStorePurchase(sku: String, isSandbox: Boolean = false): String {
+        val product = StoreCatalog.bySku(sku) ?: return "محصول یافت نشد."
+        val current = storeState.value
+        if (!product.isConsumable && current.isOwned(product.sku)) {
+            return "این قابلیت قبلاً خریداری شده است."
+        }
+        val reward = product.reward
+        val activeMatch = _uiState.value.hasActiveMatch
+        val nextOwned = if (!product.isConsumable) current.ownedNonConsumables + product.sku else current.ownedNonConsumables
+
+        val hasMatchItems = reward.wood > 0 || reward.stone > 0 || reward.iron > 0 || reward.pitch > 0 ||
+            reward.bread > 0 || reward.apple > 0 || reward.cheese > 0 || reward.meat > 0 ||
+            reward.fish > 0 || reward.ale > 0 || reward.weaponsEach > 0 || reward.spawnUnits.isNotEmpty()
+
+        val nextVaultGold = if (!activeMatch && reward.gold > 0) current.vaultGold + reward.gold else current.vaultGold
+        val nextPendingSkus = if (!activeMatch && hasMatchItems) current.pendingItemSkus + product.sku else current.pendingItemSkus
+
+        val updatedStore = current.copy(
+            adsRemoved = current.adsRemoved || reward.removeAds,
+            cheatsUnlocked = current.cheatsUnlocked || reward.unlockCheats,
+            ownedNonConsumables = nextOwned,
+            vaultGold = nextVaultGold,
+            pendingItemSkus = nextPendingSkus,
+            totalPurchases = current.totalPurchases + 1,
+        )
+        viewModelScope.launch(Dispatchers.IO) { saveRepo.updateStoreState(updatedStore) }
+
+        if (activeMatch) {
+            applyStoreRewardToCurrentMatch(reward, product.titleFa)
+        }
+        audio.play(SoundEffect.VICTORY)
+        val suffix = if (isSandbox) " (آزمایشی)" else ""
+        val message = when {
+            activeMatch -> "${product.titleFa}$suffix فعال شد و پاداش به بازی فعلی اضافه گردید."
+            reward.gold > 0 || hasMatchItems -> "${product.titleFa}$suffix خریداری شد؛ پاداش در خزانه ذخیره شد و درون بازی قابل دریافت است."
+            else -> "${product.titleFa}$suffix با موفقیت فعال شد!"
+        }
+        showBanner(message)
+        return message
+    }
+
+    fun claimVaultRewards(): String {
+        val current = storeState.value
+        if (!_uiState.value.hasActiveMatch) {
+            return "برای دریافت پاداش‌ها ابتدا وارد یک بازی شوید."
+        }
+        if (current.vaultGold <= 0 && current.pendingItemSkus.isEmpty()) {
+            return "پاداشی در خزانه فروشگاه منتظر دریافت نیست."
+        }
+        val vaultGold = current.vaultGold
+        val pendingSkus = current.pendingItemSkus
+        if (vaultGold > 0) {
+            applyStoreRewardToCurrentMatch(StoreReward(gold = vaultGold), "طلای خزانه فروشگاه")
+        }
+        for (sku in pendingSkus) {
+            StoreCatalog.bySku(sku)?.let { prod ->
+                applyStoreRewardToCurrentMatch(prod.reward.copy(gold = 0), prod.titleFa)
+            }
+        }
+        val cleared = current.copy(vaultGold = 0, pendingItemSkus = emptyList())
+        viewModelScope.launch(Dispatchers.IO) { saveRepo.updateStoreState(cleared) }
+        audio.play(SoundEffect.COIN)
+        val msg = "همه پاداش‌های خزانه فروشگاه به بازی اضافه شد!"
+        showBanner(msg)
+        return msg
+    }
+
+    private fun applyStoreRewardToCurrentMatch(reward: StoreReward, sourceTitleFa: String) {
+        _uiState.update { cur ->
+            val cap = maxOf(cur.storageCap, 2500)
+            var res = cur.resources.copy(
+                gold = cur.resources.gold + reward.gold,
+                wood = (cur.resources.wood + reward.wood).coerceAtMost(cap + reward.wood),
+                stone = (cur.resources.stone + reward.stone).coerceAtMost(cap + reward.stone),
+                iron = (cur.resources.iron + reward.iron).coerceAtMost(cap + reward.iron),
+                pitch = (cur.resources.pitch + reward.pitch).coerceAtMost(cap + reward.pitch),
+                bread = (cur.resources.bread + reward.bread).coerceAtMost(cap + reward.bread),
+                apple = (cur.resources.apple + reward.apple).coerceAtMost(cap + reward.apple),
+                cheese = (cur.resources.cheese + reward.cheese).coerceAtMost(cap + reward.cheese),
+                meat = (cur.resources.meat + reward.meat).coerceAtMost(cap + reward.meat),
+                fish = (cur.resources.fish + reward.fish).coerceAtMost(cap + reward.fish),
+                ale = (cur.resources.ale + reward.ale).coerceAtMost(cap + reward.ale),
+                spears = cur.resources.spears + reward.weaponsEach,
+                bows = cur.resources.bows + reward.weaponsEach,
+                crossbows = cur.resources.crossbows + reward.weaponsEach,
+                maces = cur.resources.maces + reward.weaponsEach,
+                pikes = cur.resources.pikes + reward.weaponsEach,
+                swords = cur.resources.swords + reward.weaponsEach,
+                armor = cur.resources.armor + reward.weaponsEach,
+            )
+            val units = cur.units.toMutableList()
+            val keep = cur.buildings.firstOrNull { it.faction == Faction.PLAYER && it.type == BuildingType.KEEP }
+            val spawnBase = keep?.let { GridPoint(it.x, it.y) } ?: WorldMapGenerator.playerStart
+            if (cur.tiles.isNotEmpty()) {
+                for (uType in reward.spawnUnits) {
+                    val pos = findFreeAdjacentTile(spawnBase.x, spawnBase.y, cur.tiles, cur.buildings)
+                    units.add(makeUnit(uType, Faction.PLAYER, pos.x.toFloat(), pos.y.toFloat()))
+                }
+            }
+            val floating = cur.floatingTexts.toMutableList()
+            floating.add(
+                FloatingText(
+                    id = nextId(),
+                    text = "پاداش: $sourceTitleFa",
+                    x = spawnBase.x + 0.5f,
+                    y = spawnBase.y + 0.2f,
+                    life = 2.4f,
+                    maxLife = 2.4f,
+                    isPositive = true,
+                )
+            )
+            val events = listOf(KingdomEvent(nextId(), "دریافت از فروشگاه: $sourceTitleFa", elapsedGameSeconds)) + cur.events
+            cur.copy(
+                resources = res,
+                units = units,
+                stats = cur.stats.copy(soldiers = units.count { it.faction == Faction.PLAYER && it.type.isCombat }),
+                floatingTexts = floating,
+                events = events.take(14),
+            )
+        }
+    }
+
+    /**
+     * Strictly enforced cheat code executor.
+     * Refuses EVERY code while [StoreState.cheatsUnlocked] is false.
+     */
+    fun applyCheatCode(rawCode: String): Pair<Boolean, String> {
+        if (!storeState.value.cheatsUnlocked) {
+            val lockedMsg = "کدهای تقلب قفل است! ابتدا از فروشگاه «فعال‌سازی کدهای تقلب» را خریداری کنید."
+            showBanner(lockedMsg)
+            return false to lockedMsg
+        }
+        val cheat = CheatCode.find(rawCode)
+            ?: return false to "کد تقلب نامعتبر است. یکی از کدهای لیست را دقیق وارد کنید."
+        if (!_uiState.value.hasActiveMatch) {
+            return false to "برای اجرای کد «${cheat.titleFa}» ابتدا وارد یک بازی شوید."
+        }
+
+        _uiState.update { cur ->
+            val keep = cur.buildings.firstOrNull { it.faction == Faction.PLAYER && it.type == BuildingType.KEEP }
+            val spawnBase = keep?.let { GridPoint(it.x, it.y) } ?: WorldMapGenerator.playerStart
+            var res = cur.resources
+            var stats = cur.stats
+            var units = cur.units
+            var buildings = cur.buildings
+            var tiles = cur.tiles
+
+            when (cheat) {
+                CheatCode.GOLD500 -> {
+                    res = res.copy(gold = res.gold + 500)
+                }
+                CheatCode.WOODSTONE -> {
+                    res = res.copy(
+                        wood = res.wood + 250,
+                        stone = res.stone + 200,
+                        iron = res.iron + 80,
+                        pitch = res.pitch + 50,
+                    )
+                }
+                CheatCode.FULLFOOD -> {
+                    res = res.copy(
+                        bread = res.bread + 120,
+                        apple = res.apple + 120,
+                        cheese = res.cheese + 120,
+                        meat = res.meat + 120,
+                        fish = res.fish + 120,
+                        ale = res.ale + 120,
+                    )
+                }
+                CheatCode.ARMYUP -> {
+                    val spawned = listOf(
+                        UnitType.SWORDSMAN, UnitType.SWORDSMAN, UnitType.SWORDSMAN, UnitType.SWORDSMAN,
+                        UnitType.ARCHER, UnitType.ARCHER, UnitType.ARCHER, UnitType.ARCHER,
+                        UnitType.CAVALRY, UnitType.CAVALRY,
+                        UnitType.CATAPULT,
+                    )
+                    val mutable = units.toMutableList()
+                    for (uType in spawned) {
+                        val pos = findFreeAdjacentTile(spawnBase.x, spawnBase.y, tiles, buildings)
+                        mutable.add(makeUnit(uType, Faction.PLAYER, pos.x.toFloat(), pos.y.toFloat()))
+                    }
+                    units = mutable
+                    stats = stats.copy(soldiers = units.count { it.faction == Faction.PLAYER && it.type.isCombat })
+                }
+                CheatCode.ARMOURYMAX -> {
+                    res = res.copy(
+                        spears = res.spears + 20,
+                        bows = res.bows + 20,
+                        crossbows = res.crossbows + 20,
+                        maces = res.maces + 20,
+                        pikes = res.pikes + 20,
+                        swords = res.swords + 20,
+                        armor = res.armor + 20,
+                    )
+                }
+                CheatCode.HEALALL -> {
+                    units = units.map { u -> if (u.faction == Faction.PLAYER) u.copy(hp = u.maxHp) else u }
+                    buildings = buildings.map { b -> if (b.faction == Faction.PLAYER) b.copy(hp = b.maxHp) else b }
+                }
+                CheatCode.HAPPY100 -> {
+                    stats = stats.copy(happiness = 100, honour = stats.honour + 100)
+                }
+                CheatCode.REVEALMAP -> {
+                    tiles = Array(tiles.size) { y ->
+                        Array(tiles[y].size) { x ->
+                            tiles[y][x].copy(fog = FogState.VISIBLE)
+                        }
+                    }
+                }
+            }
+
+            val events = listOf(KingdomEvent(nextId(), "کد تقلب فعال شد: ${cheat.titleFa}", elapsedGameSeconds)) + cur.events
+            val floating = cur.floatingTexts + FloatingText(
+                id = nextId(),
+                text = "★ ${cheat.titleFa}",
+                x = spawnBase.x + 0.5f,
+                y = spawnBase.y + 0.1f,
+                life = 2.4f,
+                maxLife = 2.4f,
+                isPositive = true,
+            )
+            cur.copy(
+                resources = res,
+                stats = stats,
+                units = units,
+                buildings = buildings,
+                tiles = tiles,
+                events = events.take(14),
+                floatingTexts = floating,
+            )
+        }
+        audio.play(SoundEffect.COIN)
+        val okMsg = "کد «${cheat.titleFa}» با موفقیت اجرا شد! (${cheat.descFa})"
+        showBanner(okMsg)
+        return true to okMsg
+    }
+
     fun canPlaceBuildingAt(type: BuildingType, gx: Int, gy: Int): Boolean {
         val state = _uiState.value
         if (buildOrderBlockMessage(type, state.buildings) != null) return false
@@ -1087,7 +1370,38 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             val nextBuildings = cur.buildings + newBuilding
-            val nextStats = cur.stats.copy(buildingsConstructed = cur.stats.buildingsConstructed + 1)
+            var nextStats = cur.stats.copy(buildingsConstructed = cur.stats.buildingsConstructed + 1)
+            val nextFloats = cur.floatingTexts.toMutableList()
+            if (type == BuildingType.HOUSE) {
+                val p1 = findFreeAdjacentTile(gx, gy, cur.tiles, nextBuildings)
+                val p2 = findFreeAdjacentTile(gx, gy, cur.tiles, nextBuildings, exclude = setOf(p1))
+                val w1 = makeUnit(UnitType.WORKER, Faction.PLAYER, p1.x.toFloat(), p1.y.toFloat()).copy(
+                    assignedBuildingId = null,
+                    workerState = WorkerTaskState.IDLE,
+                )
+                val w2 = makeUnit(UnitType.WORKER, Faction.PLAYER, p2.x.toFloat(), p2.y.toFloat()).copy(
+                    assignedBuildingId = null,
+                    workerState = WorkerTaskState.IDLE,
+                )
+                nextUnits = nextUnits + w1 + w2
+                val newPop = cur.stats.population + 2
+                nextStats = nextStats.copy(
+                    population = newPop,
+                    maxPopulation = maxOf(cur.stats.maxPopulation, newPop),
+                    unemployed = cur.stats.unemployed + 2,
+                )
+                nextFloats.add(
+                    FloatingText(
+                        id = nextId(),
+                        text = "+۲ کارگر",
+                        x = gx + 0.5f,
+                        y = gy + 0.3f,
+                        life = 2.0f,
+                        maxLife = 2.0f,
+                        isPositive = true,
+                    )
+                )
+            }
             val revealed = updateFogOfWar(cur.tiles, nextBuildings, nextUnits, true)
             val remaining = spec.deductFrom(cur.resources)
             val repeatWall = (type == BuildingType.WALL || type == BuildingType.WOOD_WALL) && spec.canAfford(remaining)
@@ -1097,6 +1411,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 units = nextUnits,
                 tiles = revealed,
                 stats = nextStats,
+                floatingTexts = nextFloats,
                 pendingBuildType = if (repeatWall) type else null,
                 pendingBuildPos = null,
                 quests = ProgressionSystem.evaluateQuests(cur.quests, nextBuildings, nextUnits, nextStats),
@@ -1104,6 +1419,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (type == BuildingType.QUARRY) {
             showBanner("«معدن سنگ» ساخته شد و ارابه گاو سنگ برای حمل سنگ اعزام گردید.")
+        } else if (type == BuildingType.HOUSE) {
+            showBanner("«خانه رعیت» ساخته شد و ۲ کارگر آماده به کار اضافه شدند.")
         } else if (spec.workersRequired > 0) {
             showBanner(
                 if (newBuilding.assignedWorkerId != null) {
@@ -1688,8 +2005,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return best ?: GridPoint(b.x, b.y)
     }
 
-    private fun findFreeAdjacentTile(cx: Int, cy: Int, tiles: Array<Array<TileData>>, buildings: List<BuildingEntity>): GridPoint {
-        val blocked = buildings.map { GridPoint(it.x, it.y) }.toSet()
+    private fun findFreeAdjacentTile(
+        cx: Int,
+        cy: Int,
+        tiles: Array<Array<TileData>>,
+        buildings: List<BuildingEntity>,
+        exclude: Set<GridPoint> = emptySet(),
+    ): GridPoint {
+        val blocked = buildings.map { GridPoint(it.x, it.y) }.toSet() + exclude
         for (r in 1..4) {
             for (dy in -r..r) for (dx in -r..r) {
                 val nx = cx + dx; val ny = cy + dy
