@@ -9,6 +9,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,6 +27,7 @@ import com.example.kingdom.ui.components.SettingsDialog
 import com.example.kingdom.ui.components.StoreDialog
 import com.example.kingdom.ui.screens.GameScreen
 import com.example.kingdom.ui.screens.MainMenuScreen
+import com.example.kingdom.ui.showcase.VillageShowcaseScreen
 import com.example.ui.theme.KingdomTheme
 
 class MainActivity : ComponentActivity() {
@@ -40,8 +44,11 @@ class MainActivity : ComponentActivity() {
                     val storeState by gameViewModel.storeState.collectAsStateWithLifecycle()
                     val saves by gameViewModel.saveSummaries.collectAsStateWithLifecycle()
                     val selectedMusicTrack by gameViewModel.selectedMusicTrack.collectAsStateWithLifecycle()
+                    var showShowcase by remember { mutableStateOf(false) }
 
-                    when (state.screen) {
+                    if (showShowcase) {
+                        VillageShowcaseScreen(onExit = { showShowcase = false })
+                    } else when (state.screen) {
                         AppScreen.MENU -> {
                             MainMenuScreen(
                                 hasContinue = state.hasActiveMatch || saves.isNotEmpty(),
@@ -60,6 +67,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenHelp = { gameViewModel.setPanel(ActivePanel.HELP) },
                                 onOpenStore = { gameViewModel.setPanel(ActivePanel.STORE) },
                                 onOpenGallery = { gameViewModel.setPanel(ActivePanel.GALLERY) },
+                                onOpenShowcase = { showShowcase = true },
                                 adsRemoved = storeState.adsRemoved,
                             )
                             when (state.activePanel) {
@@ -112,6 +120,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        gameViewModel.onAppForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isFinishing) {
+            gameViewModel.stopAllAudio()
+        } else {
+            gameViewModel.onAppBackground()
+        }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            gameViewModel.stopAllAudio()
+        }
+        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")

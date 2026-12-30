@@ -89,7 +89,26 @@ object CombatSystem {
                 }
             } else {
                 u = u.copy(animPhase = u.animPhase + dt * 1.8f)
-                if (u.order == UnitOrderType.MOVE) u = u.copy(order = UnitOrderType.IDLE)
+                if (u.order == UnitOrderType.MOVE) {
+                    u = u.copy(order = UnitOrderType.IDLE)
+                } else if (u.order == UnitOrderType.PATROL && u.patrolOrigin != null && u.patrolTarget != null) {
+                    val newOrigin = u.patrolTarget
+                    val newTarget = u.patrolOrigin
+                    val nextPath = Pathfinder.findPath(
+                        GridPoint(u.x.toInt(), u.y.toInt()),
+                        newTarget,
+                        tiles,
+                        buildingMap.values.toList(),
+                        u.faction,
+                        maxExpansions = 350,
+                        allowWallClimb = isInfantry(u.type),
+                    )
+                    u = u.copy(
+                        patrolOrigin = newOrigin,
+                        patrolTarget = newTarget,
+                        path = nextPath,
+                    )
+                }
             }
 
             if (u.type.isCombat) {

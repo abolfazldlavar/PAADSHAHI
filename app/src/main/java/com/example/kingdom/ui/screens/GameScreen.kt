@@ -49,6 +49,7 @@ import com.example.kingdom.ui.GameViewModel
 import com.example.kingdom.ui.components.AdvisorDialog
 import com.example.kingdom.ui.components.ArmouryDialog
 import com.example.kingdom.ui.components.BuildingInfoCard
+import com.example.kingdom.ui.components.CameraRotateBar
 import com.example.kingdom.ui.components.GranaryDialog
 import com.example.kingdom.ui.components.HelpDialog
 import com.example.kingdom.ui.components.KeepDialog
@@ -65,6 +66,7 @@ import com.example.kingdom.ui.components.StockpileDialog
 import com.example.kingdom.ui.components.StoreDialog
 import com.example.kingdom.ui.components.StoryComicDialog
 import com.example.kingdom.ui.components.StrongholdBottomDock
+import com.example.kingdom.ui.components.TacticalCommandBar
 import com.example.kingdom.ui.components.TechDialog
 import com.example.kingdom.ui.graphics.PixelArtAtlas
 import com.example.kingdom.ui.graphics.WorldCanvas
@@ -103,6 +105,7 @@ fun GameScreen(
             onTapGrid = viewModel::handleMapTap,
             onPan = viewModel::panCamera,
             onZoom = viewModel::zoomCamera,
+            onRotate = viewModel::rotateCameraBy,
             canPlaceAt = viewModel::canPlaceBuildingAt,
             canMoveAt = viewModel::canMoveBuildingTo,
         )
@@ -162,9 +165,39 @@ fun GameScreen(
                         onUpgrade = viewModel::upgradeSelectedBuilding,
                         onMove = { state.selectedBuilding?.id?.let(viewModel::startMovingBuilding) },
                         onDemolish = viewModel::demolishSelectedBuilding,
+                        onToggleGate = viewModel::toggleGateById,
                         onClose = viewModel::closePanel,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
+                            .padding(bottom = 6.dp),
+                    )
+                }
+
+                if (state.isRotateBarOpen && state.pendingBuildType == null && state.movingBuildingId == null) {
+                    CameraRotateBar(
+                        rotationDeg = state.camera.rotationDeg,
+                        onSetRotation = viewModel::setCameraRotation,
+                        onRotateBy = viewModel::rotateCameraBy,
+                        onReset = viewModel::resetCameraRotation,
+                        onClose = viewModel::toggleRotateBar,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(bottom = if (state.selectedUnitIds.isNotEmpty()) 118.dp else 6.dp),
+                    )
+                }
+
+                if (state.selectedUnitIds.isNotEmpty() && state.pendingBuildType == null && state.movingBuildingId == null) {
+                    TacticalCommandBar(
+                        selectedCount = state.selectedUnitIds.size,
+                        selectedFormation = state.selectedFormation,
+                        commandMode = state.tacticalCommandMode,
+                        onAttack = viewModel::commandAttackNearestEnemy,
+                        onRetreat = viewModel::commandRetreatSelectedUnits,
+                        onPatrol = viewModel::commandPatrolToggle,
+                        onSelectFormation = viewModel::setFormation,
+                        onDeselect = viewModel::deselectAllUnits,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
                             .padding(bottom = 6.dp),
                     )
                 }
@@ -353,6 +386,7 @@ fun GameScreen(
                 onCenterKeep = viewModel::centerOnPlayerKeep,
                 onCancelBuild = viewModel::cancelBuildPlacement,
                 onToggleMoveMode = viewModel::toggleMoveMode,
+                onToggleRotateBar = viewModel::toggleRotateBar,
                 onToggleDemolishMode = viewModel::toggleDemolishMode,
                 onTapMinimap = viewModel::centerOnTile,
             )

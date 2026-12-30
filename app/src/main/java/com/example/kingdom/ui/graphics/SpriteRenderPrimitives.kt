@@ -584,69 +584,86 @@ internal object SpriteRenderPrimitives {
     }
 
     /**
-     * Multi-layered painterly pine tree with dappled shadows and sunlit tips.
+     * Rich multi-layered highland pine/cypress tree with fuller silhouette, bough shadows & sunlit needle tips.
      */
     fun drawPineTreeDetailed(c: Canvas, cx: Float, baseY: Float, s: Float) {
-        drawGroundShadow(c, cx + 1.5f * s, baseY + 1f * s, 9.5f * s, 4.2f * s, 85)
+        drawGroundShadow(c, cx + 1.8f * s, baseY + 1.4f * s, 11.2f * s, 4.9f * s, 96)
         val p = fillPaint()
-        p.shader = LinearGradient(cx - 2f * s, baseY, cx + 2f * s, baseY, 0xFF704728.toInt(), 0xFF3E2614.toInt(), Shader.TileMode.CLAMP)
-        c.drawRect(cx - 1.8f * s, baseY - 6.5f * s, cx + 1.8f * s, baseY + 1.5f * s, p)
+        // Sculpted flared bark trunk
+        val trunk = Path().apply {
+            moveTo(cx - 2.4f * s, baseY + 1.8f * s)
+            cubicTo(cx - 1.5f * s, baseY - 2.5f * s, cx - 1.6f * s, baseY - 6f * s, cx - 1.3f * s, baseY - 8.5f * s)
+            lineTo(cx + 1.3f * s, baseY - 8.5f * s)
+            cubicTo(cx + 1.6f * s, baseY - 6f * s, cx + 1.5f * s, baseY - 2.5f * s, cx + 2.4f * s, baseY + 1.8f * s)
+            close()
+        }
+        p.shader = LinearGradient(cx - 2.4f * s, baseY, cx + 2.4f * s, baseY, 0xFF7B4E2A.toInt(), 0xFF3A2212.toInt(), Shader.TileMode.CLAMP)
+        c.drawPath(trunk, p)
 
-        for (tier in 0..3) {
-            val ty = baseY - (6.5f + tier * 5.2f) * s
-            val tw = (11.5f - tier * 2.1f) * s
-            val th = (8.8f - tier * 0.7f) * s
-            val lPts = floatArrayOf(cx - tw, ty + 3.8f * s, cx, ty - th, cx, ty + 5.8f * s)
-            val rPts = floatArrayOf(cx + tw, ty + 3.8f * s, cx, ty - th, cx, ty + 5.8f * s)
-            // Left sunlit bough
-            fillPolyGrad(
-                c, lPts,
-                0xFF3D7F38.toInt(), 0xFF235224.toInt(),
-                cx - tw * 0.6f, ty - th * 0.6f, cx, ty + 5f * s,
-            )
-            overlayTexture(c, makePath(lPts), SurfaceTextures.grassShader(scale = 0.2f, variant = tier), alpha = 105, multiply = true)
-            // Right shadowed bough
-            fillPolyGrad(
-                c, rPts,
-                0xFF245724.toInt(), 0xFF133016.toInt(),
-                cx, ty - th * 0.6f, cx + tw, ty + 4f * s,
-            )
-            overlayTexture(c, makePath(rPts), SurfaceTextures.grassShader(scale = 0.2f, variant = tier + 3), alpha = 115, multiply = true)
-            // Delicate sunlit needle rim
-            c.drawLine(cx - tw * 0.9f, ty + 3.2f * s, cx, ty - th + 0.5f * s, strokePaint(0.65f * s, 0x6684C96E))
+        // Five lush drooping evergreen bough tiers (broader, taller, organic curved rims)
+        for (tier in 0..4) {
+            val ty = baseY - (6.8f + tier * 4.8f) * s
+            val tw = (13.2f - tier * 2.15f) * s
+            val th = (9.6f - tier * 0.65f) * s
+            val lPath = Path().apply {
+                moveTo(cx - tw, ty + 4.4f * s)
+                quadTo(cx - tw * 0.48f, ty + 0.6f * s, cx, ty - th)
+                lineTo(cx, ty + 6.4f * s)
+                quadTo(cx - tw * 0.5f, ty + 5.8f * s, cx - tw, ty + 4.4f * s)
+                close()
+            }
+            val rPath = Path().apply {
+                moveTo(cx + tw, ty + 4.4f * s)
+                quadTo(cx + tw * 0.48f, ty + 0.6f * s, cx, ty - th)
+                lineTo(cx, ty + 6.4f * s)
+                quadTo(cx + tw * 0.5f, ty + 5.8f * s, cx + tw, ty + 4.4f * s)
+                close()
+            }
+            p.shader = LinearGradient(cx - tw * 0.6f, ty - th * 0.5f, cx, ty + 5f * s, 0xFF42893B.toInt(), 0xFF214F22.toInt(), Shader.TileMode.CLAMP)
+            c.drawPath(lPath, p)
+            overlayTexture(c, lPath, SurfaceTextures.grassShader(scale = 0.2f, variant = tier), alpha = 105, multiply = true)
+            p.shader = LinearGradient(cx, ty - th * 0.5f, cx + tw, ty + 4f * s, 0xFF265A26.toInt(), 0xFF102A14.toInt(), Shader.TileMode.CLAMP)
+            c.drawPath(rPath, p)
+            overlayTexture(c, rPath, SurfaceTextures.grassShader(scale = 0.2f, variant = tier + 3), alpha = 115, multiply = true)
+            c.drawLine(cx - tw * 0.88f, ty + 3.6f * s, cx, ty - th + 0.6f * s, strokePaint(0.75f * s, 0x6E8FD474))
         }
     }
 
     /**
-     * Multi-cluster broadleaf tree (oak, autumn amber, birch, apple) with organic shaded canopy.
+     * Rich multi-cluster broadleaf tree (oak, autumn amber, olive/birch, apple) with flared roots & dappled canopy.
      */
     fun drawRoundTreeDetailed(
         c: Canvas, cx: Float, baseY: Float,
         canopyMid: Int, canopyLight: Int, trunk: Int, s: Float,
         fruitsColor: Int? = null,
     ) {
-        drawGroundShadow(c, cx + 1.8f * s, baseY + 1.2f * s, 10.5f * s, 4.8f * s, 88)
+        drawGroundShadow(c, cx + 2.2f * s, baseY + 1.4f * s, 12.6f * s, 5.6f * s, 96)
         val p = fillPaint()
-        // Sculpted trunk with root flare & subtle bark texture
+        // Sculpted trunk with root flare, branch forks & subtle bark texture
         val trunkPath = Path().apply {
-            moveTo(cx - 2.6f * s, baseY + 1.5f * s)
-            cubicTo(cx - 1.6f * s, baseY - 4f * s, cx - 1.8f * s, baseY - 9f * s, cx - 1.5f * s, baseY - 12f * s)
-            lineTo(cx + 1.5f * s, baseY - 12f * s)
-            cubicTo(cx + 1.8f * s, baseY - 9f * s, cx + 1.6f * s, baseY - 4f * s, cx + 2.6f * s, baseY + 1.5f * s)
+            moveTo(cx - 3.3f * s, baseY + 2.0f * s)
+            cubicTo(cx - 2.0f * s, baseY - 4f * s, cx - 2.1f * s, baseY - 10f * s, cx - 1.8f * s, baseY - 14f * s)
+            lineTo(cx + 1.8f * s, baseY - 14f * s)
+            cubicTo(cx + 2.1f * s, baseY - 10f * s, cx + 2.0f * s, baseY - 4f * s, cx + 3.3f * s, baseY + 2.0f * s)
             close()
         }
-        p.shader = LinearGradient(cx - 2.5f * s, baseY, cx + 2.5f * s, baseY, adjustColor(trunk, 1.15f), adjustColor(trunk, 0.65f), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(cx - 3f * s, baseY, cx + 3f * s, baseY, adjustColor(trunk, 1.18f), adjustColor(trunk, 0.60f), Shader.TileMode.CLAMP)
         c.drawPath(trunkPath, p)
-        overlayTexture(c, trunkPath, SurfaceTextures.woodShader(scale = 0.08f, seed = cx.toInt()), alpha = 100, multiply = true)
+        overlayTexture(c, trunkPath, SurfaceTextures.woodShader(scale = 0.08f, seed = cx.toInt()), alpha = 105, multiply = true)
+        // Exposed dark branch forks beneath canopy
+        c.drawLine(cx - 0.8f * s, baseY - 11f * s, cx - 5.2f * s, baseY - 16.5f * s, strokePaint(1.1f * s, adjustColor(trunk, 0.72f)))
+        c.drawLine(cx + 0.8f * s, baseY - 11.5f * s, cx + 5.0f * s, baseY - 16.2f * s, strokePaint(1.0f * s, adjustColor(trunk, 0.65f)))
 
-        // Layered organic foliage puffs (dark back -> mid -> sunlit top-left) with leaf micro-texture
-        val darkLeaf = adjustColor(canopyMid, 0.62f)
+        // Dense layered organic foliage puffs (7 overlapping clusters for rich rounded crown)
+        val darkLeaf = adjustColor(canopyMid, 0.56f)
         val puffs = listOf(
-            Triple(3.5f, -15f, 7.6f) to darkLeaf,
-            Triple(-4.8f, -14.5f, 6.8f) to adjustColor(canopyMid, 0.85f),
-            Triple(0f, -17.5f, 8.2f) to canopyMid,
-            Triple(-3.4f, -20.5f, 5.8f) to canopyLight,
-            Triple(2.2f, -21.2f, 4.6f) to adjustColor(canopyLight, 0.92f),
+            Triple(4.8f, -16.0f, 8.6f) to darkLeaf,
+            Triple(-5.8f, -15.4f, 7.8f) to adjustColor(canopyMid, 0.82f),
+            Triple(0.0f, -15.0f, 8.0f) to adjustColor(canopyMid, 0.70f),
+            Triple(0.2f, -20.0f, 9.2f) to canopyMid,
+            Triple(4.6f, -21.2f, 6.4f) to adjustColor(canopyMid, 0.90f),
+            Triple(-4.5f, -22.2f, 6.8f) to canopyLight,
+            Triple(1.6f, -24.8f, 5.6f) to adjustColor(canopyLight, 1.04f),
         )
         for ((idx, pair) in puffs.withIndex()) {
             val (geom, col) = pair
@@ -654,9 +671,9 @@ internal object SpriteRenderPrimitives {
             val py = baseY + geom.second * s
             val pr = geom.third * s
             p.shader = RadialGradient(
-                px - pr * 0.3f, py - pr * 0.35f, pr * 1.1f,
-                intArrayOf(adjustColor(col, 1.18f), col, adjustColor(col, 0.72f)),
-                floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP,
+                px - pr * 0.32f, py - pr * 0.36f, pr * 1.15f,
+                intArrayOf(adjustColor(col, 1.20f), col, adjustColor(col, 0.68f)),
+                floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP,
             )
             c.drawCircle(px, py, pr, p)
             val puffPath = Path().apply { addCircle(px, py, pr, Path.Direction.CW) }
@@ -664,28 +681,57 @@ internal object SpriteRenderPrimitives {
         }
         if (fruitsColor != null) {
             p.shader = null
-            for (pt in listOf(-4.5f to -16f, 2.5f to -18f, -0.5f to -13f, 5f to -14f)) {
+            for (pt in listOf(-5.2f to -17f, 2.8f to -20f, -0.5f to -14f, 5.6f to -15.5f, -2.8f to -22.5f)) {
                 p.color = fruitsColor
-                c.drawCircle(cx + pt.first * s, baseY + pt.second * s, 1.45f * s, p)
+                c.drawCircle(cx + pt.first * s, baseY + pt.second * s, 1.55f * s, p)
                 p.color = 0xAAFFFFFF.toInt()
-                c.drawCircle(cx + pt.first * s - 0.4f * s, baseY + pt.second * s - 0.4f * s, 0.45f * s, p)
+                c.drawCircle(cx + pt.first * s - 0.4f * s, baseY + pt.second * s - 0.4f * s, 0.48f * s, p)
             }
         }
     }
 
     /**
-     * Sculpted faceted boulder with granite texture grain, highlight planes & crevices.
+     * Organic rounded mossy boulder with curved Bezier contour, granite grain, crevice shadow & soft moss cap.
      */
     fun drawRockDetailed(c: Canvas, cx: Float, cy: Float, mid: Int, dark: Int, light: Int, size: Float) {
-        drawGroundShadow(c, cx + 1.5f, cy + 3.5f, size * 0.88f, size * 0.38f, 84)
-        val lPts = floatArrayOf(cx - size * 0.78f, cy + 3f, cx - size * 0.38f, cy - size * 0.72f, cx + 0.5f, cy + 5.5f)
-        val rPts = floatArrayOf(cx + size * 0.78f, cy + 2.5f, cx - size * 0.38f, cy - size * 0.72f, cx + 0.5f, cy + 5.5f)
-        val tPts = floatArrayOf(cx - size * 0.38f, cy - size * 0.72f, cx + size * 0.16f, cy - size * 0.44f, cx - size * 0.2f, cy - 1.5f)
-        fillPolyGrad(c, lPts, light, mid, cx - size * 0.6f, cy - size * 0.6f, cx, cy + 5f, 0x66221C16, 0.45f)
-        overlayTexture(c, makePath(lPts), SurfaceTextures.graniteShader(scale = 0.18f, variant = cx.toInt()), alpha = 140, multiply = true)
-        fillPolyGrad(c, rPts, mid, dark, cx - size * 0.2f, cy - size * 0.6f, cx + size * 0.7f, cy + 4f, 0x66221C16, 0.45f)
-        overlayTexture(c, makePath(rPts), SurfaceTextures.graniteShader(scale = 0.18f, variant = cy.toInt() + 5), alpha = 152, multiply = true)
-        fillPolyGrad(c, tPts, adjustColor(light, 1.15f), mid, cx - size * 0.35f, cy - size * 0.7f, cx, cy - 1f)
+        drawGroundShadow(c, cx + 1.8f, cy + 3.8f, size * 0.94f, size * 0.40f, 90)
+        val rockPath = Path().apply {
+            moveTo(cx - size * 0.80f, cy + size * 0.14f)
+            cubicTo(cx - size * 0.86f, cy - size * 0.42f, cx - size * 0.46f, cy - size * 0.72f, cx - size * 0.08f, cy - size * 0.68f)
+            cubicTo(cx + size * 0.36f, cy - size * 0.64f, cx + size * 0.78f, cy - size * 0.34f, cx + size * 0.82f, cy + size * 0.10f)
+            cubicTo(cx + size * 0.76f, cy + size * 0.34f, cx + size * 0.22f, cy + size * 0.38f, cx - size * 0.18f, cy + size * 0.36f)
+            cubicTo(cx - size * 0.54f, cy + size * 0.34f, cx - size * 0.76f, cy + size * 0.28f, cx - size * 0.80f, cy + size * 0.14f)
+            close()
+        }
+        val p = fillPaint()
+        p.shader = RadialGradient(
+            cx - size * 0.28f, cy - size * 0.32f, size * 1.15f,
+            intArrayOf(adjustColor(light, 1.12f), mid, dark),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        c.drawPath(rockPath, p)
+        overlayTexture(c, rockPath, SurfaceTextures.graniteShader(scale = 0.18f, variant = (cx + cy).toInt()), alpha = 152, multiply = true)
+        c.drawPath(rockPath, strokePaint(0.55f, 0x77241E18))
+
+        // Subtle curved rock crevice shadow line
+        c.drawLine(
+            cx - size * 0.22f, cy - size * 0.14f,
+            cx + size * 0.34f, cy + size * 0.16f,
+            strokePaint(0.65f, withAlpha(dark, 145)),
+        )
+
+        // Organic green moss cap resting softly along sunlit upper ridge
+        if (size >= 8f) {
+            val moss = Path().apply {
+                moveTo(cx - size * 0.52f, cy - size * 0.34f)
+                cubicTo(cx - size * 0.32f, cy - size * 0.68f, cx + size * 0.08f, cy - size * 0.68f, cx + size * 0.24f, cy - size * 0.42f)
+                cubicTo(cx + size * 0.02f, cy - size * 0.32f, cx - size * 0.26f, cy - size * 0.26f, cx - size * 0.52f, cy - size * 0.34f)
+                close()
+            }
+            p.shader = LinearGradient(cx - size * 0.4f, cy - size * 0.65f, cx + size * 0.2f, cy - size * 0.3f, 0xAA6BA346.toInt(), 0x883F6B28.toInt(), Shader.TileMode.CLAMP)
+            c.drawPath(moss, p)
+        }
     }
 
     fun drawBarrel(c: Canvas, cx: Float, bottomY: Float, w: Float = 6f, h: Float = 7.5f) {
@@ -699,5 +745,205 @@ internal object SpriteRenderPrimitives {
         val hoop = strokePaint(0.75f, 0xFF6B7480.toInt())
         c.drawLine(rect.left + 0.4f, bottomY - h * 0.28f, rect.right - 0.4f, bottomY - h * 0.28f, hoop)
         c.drawLine(rect.left + 0.4f, bottomY - h * 0.72f, rect.right - 0.4f, bottomY - h * 0.72f, hoop)
+    }
+
+    /**
+     * Persian mud-brick / kahgel adobe isometric wall volume with straw-flecked clay plaster,
+     * subtle timber tie-beams, soft corner wear, and NW directional sunlight.
+     */
+    fun drawAdobeBox(
+        c: Canvas, cx: Float, baseY: Float, hw: Float, hh: Float, height: Float,
+        topColor: Int, leftColor: Int, rightColor: Int,
+        timberBeams: Boolean = true,
+        seed: Int = 1,
+    ) {
+        val leftPts = floatArrayOf(cx - hw, baseY, cx, baseY + hh, cx, baseY + hh - height, cx - hw, baseY - height)
+        val rightPts = floatArrayOf(cx + hw, baseY, cx, baseY + hh, cx, baseY + hh - height, cx + hw, baseY - height)
+        val topPts = floatArrayOf(cx, baseY - hh - height, cx + hw, baseY - height, cx, baseY + hh - height, cx - hw, baseY - height)
+        val lPath = makePath(leftPts)
+        val rPath = makePath(rightPts)
+        val tPath = makePath(topPts)
+
+        fillPolyGrad(c, leftPts, adjustColor(leftColor, 1.12f), adjustColor(leftColor, 0.80f), cx - hw, baseY - height, cx, baseY + hh)
+        overlayTexture(c, lPath, SurfaceTextures.mudBrickShader(scale = 0.14f, skewY = 0.5f, seed = seed), alpha = 165, multiply = true)
+        fillPolyGrad(c, rightPts, blendColors(rightColor, 0xFF424B5C.toInt(), 0.12f), blendColors(adjustColor(rightColor, 0.74f), 0xFF282D38.toInt(), 0.20f), cx, baseY + hh - height, cx + hw, baseY)
+        overlayTexture(c, rPath, SurfaceTextures.mudBrickShader(scale = 0.14f, skewY = -0.5f, seed = seed + 5), alpha = 178, multiply = true)
+        fillPolyGrad(c, topPts, adjustColor(topColor, 1.10f), adjustColor(topColor, 0.88f), cx - hw * 0.6f, baseY - hh - height, cx + hw * 0.6f, baseY + hh - height)
+        overlayTexture(c, tPath, SurfaceTextures.mudBrickShader(scale = 0.16f, seed = seed + 9), alpha = 135, multiply = true)
+
+        // Base ambient occlusion moisture stain rising slightly from earth
+        val p = fillPaint()
+        c.save(); c.clipPath(lPath)
+        p.shader = LinearGradient(cx, baseY - 3f, cx, baseY + hh, Color.TRANSPARENT, Color.argb(95, 28, 20, 12), Shader.TileMode.CLAMP)
+        c.drawPath(lPath, p)
+        c.restore()
+        c.save(); c.clipPath(rPath)
+        p.shader = LinearGradient(cx, baseY - 3f, cx, baseY + hh, Color.TRANSPARENT, Color.argb(108, 18, 14, 10), Shader.TileMode.CLAMP)
+        c.drawPath(rPath, p)
+        c.restore()
+
+        // Structural protruding wooden rafter ends & horizontal tie-beams typical of Persian villages
+        if (timberBeams) {
+            val beamColor = 0xFF6B4728.toInt()
+            val endColor = 0xFF3E2614.toInt()
+            c.drawLine(cx - hw + 0.6f, baseY - height + 2.1f, cx - 0.6f, baseY + hh - height + 2.1f, strokePaint(0.9f, beamColor))
+            c.drawLine(cx + 0.6f, baseY + hh - height + 2.1f, cx + hw - 0.6f, baseY - height + 2.1f, strokePaint(0.9f, adjustColor(beamColor, 0.72f)))
+            val beamCount = (hw / 4.8f).toInt().coerceIn(2, 5)
+            p.shader = null
+            p.color = endColor
+            for (i in 1..beamCount) {
+                val t = i / (beamCount + 1f)
+                val lx = cx - hw + hw * t
+                val ly = baseY - height + hh * t + 1.8f
+                c.drawCircle(lx - 0.8f, ly, 0.85f, p)
+                val rx = cx + hw * t
+                val ry = baseY + hh - height - hh * t + 1.8f
+                c.drawCircle(rx + 0.8f, ry, 0.85f, p)
+            }
+        }
+
+        val edge = strokePaint(0.45f, 0x88322214.toInt())
+        c.drawPath(lPath, edge)
+        c.drawPath(rPath, edge)
+        c.drawPath(tPath, edge)
+        c.drawLine(cx - hw, baseY - height, cx, baseY - hh - height, strokePaint(0.6f, 0x77FFF2D6))
+        c.drawLine(cx - hw, baseY - height, cx, baseY + hh - height, strokePaint(0.65f, 0x66FFEBC4))
+    }
+
+    /**
+     * Authentic Persian straw-and-clay earthen thatch roofing with irregular layered eaves,
+     * golden straw texture, soft ridge crown, and protruding timber rafters beneath the overhang.
+     */
+    fun drawKahgelRoof(
+        c: Canvas, cx: Float, eaveY: Float, hw: Float, hh: Float,
+        peakHeight: Float, strawColor: Int = 0xFFCFA657.toInt(), seed: Int = 1,
+    ) {
+        val peakY = eaveY - peakHeight
+        val leftSlope = floatArrayOf(cx - hw, eaveY + 1f, cx, eaveY + hh + 1f, cx, peakY)
+        val rightSlope = floatArrayOf(cx + hw, eaveY + 1f, cx, eaveY + hh + 1f, cx, peakY)
+        val backLeft = floatArrayOf(cx - hw, eaveY + 1f, cx, eaveY - hh, cx, peakY)
+        val backRight = floatArrayOf(cx + hw, eaveY + 1f, cx, eaveY - hh, cx, peakY)
+
+        fillPolyGrad(c, backLeft, adjustColor(strawColor, 0.84f), adjustColor(strawColor, 0.66f), cx - hw, peakY, cx, eaveY)
+        fillPolyGrad(c, backRight, adjustColor(strawColor, 0.70f), adjustColor(strawColor, 0.52f), cx, peakY, cx + hw, eaveY)
+
+        val lp = makePath(leftSlope)
+        val rp = makePath(rightSlope)
+        fillPolyGrad(c, leftSlope, adjustColor(strawColor, 1.20f), adjustColor(strawColor, 0.86f), cx - 3f, peakY, cx - hw * 0.45f, eaveY + hh * 0.6f, 0x88382814.toInt(), 0.5f)
+        fillPolyGrad(c, rightSlope, adjustColor(strawColor, 0.80f), blendColors(adjustColor(strawColor, 0.56f), 0xFF332D24.toInt(), 0.2f), cx, peakY, cx + hw * 0.6f, eaveY + hh * 0.6f, 0x88302212.toInt(), 0.5f)
+
+        overlayTexture(c, lp, SurfaceTextures.thatchRoofShader(scale = 0.16f, skewY = 0.32f, seed = seed), alpha = 175, multiply = true)
+        overlayTexture(c, rp, SurfaceTextures.thatchRoofShader(scale = 0.16f, skewY = -0.32f, seed = seed + 3), alpha = 185, multiply = true)
+
+        // Subtle overlapping reed bundle striations & clay ridge binding
+        val reedP = strokePaint(0.42f, withAlpha(adjustColor(strawColor, 0.48f), 110))
+        c.save(); c.clipPath(lp)
+        for (i in 1..4) {
+            val t = i / 5f
+            val y1 = peakY + (eaveY - peakY) * t
+            val y2 = peakY + (eaveY + hh - peakY) * t
+            c.drawLine(cx - hw * t, y1, cx, y2, reedP)
+        }
+        c.restore()
+        c.save(); c.clipPath(rp)
+        for (i in 1..4) {
+            val t = i / 5f
+            val y1 = peakY + (eaveY + hh - peakY) * t
+            val y2 = peakY + (eaveY - peakY) * t
+            c.drawLine(cx, y1, cx + hw * t, y2, reedP)
+        }
+        c.restore()
+
+        // Heavy earthen shadow beneath protruding thatch lip
+        c.drawLine(cx - hw, eaveY + 1.4f, cx, eaveY + hh + 1.4f, strokePaint(1.3f, 0x8824180C.toInt()))
+        c.drawLine(cx, eaveY + hh + 1.4f, cx + hw, eaveY + 1.4f, strokePaint(1.35f, 0x991C120A.toInt()))
+
+        // Soft packed-mud ridge cap with bright NW straw rim
+        c.drawLine(cx, peakY, cx, eaveY + hh + 1f, strokePaint(1.6f, adjustColor(strawColor, 0.72f)))
+        c.drawLine(cx - 0.5f, peakY, cx - 0.5f, eaveY + hh, strokePaint(0.6f, 0x99FFEFC2.toInt()))
+    }
+
+    /**
+     * Recessed Persian wooden-framed pointed-arch lattice window (orosi/shobak style).
+     */
+    fun drawPersianWindow(c: Canvas, cx: Float, cy: Float, w: Float, h: Float, warm: Boolean = true, glazedTrim: Boolean = false) {
+        val hw = w * 0.5f
+        val hh = h * 0.5f
+        val p = fillPaint()
+        if (glazedTrim) {
+            p.color = 0xFF2E8E8B.toInt()
+            c.drawRoundRect(RectF(cx - hw - 1.1f, cy - hh - 1.1f, cx + hw + 1.1f, cy + hh + 1.1f), 1.4f, 1.4f, p)
+        }
+        val frame = RectF(cx - hw - 0.55f, cy - hh - 0.55f, cx + hw + 0.55f, cy + hh + 0.55f)
+        p.color = 0xFF4F341D.toInt()
+        c.drawRoundRect(frame, 1.0f, 1.0f, p)
+
+        val inner = Path().apply {
+            moveTo(cx - hw, cy + hh)
+            lineTo(cx - hw, cy - hh * 0.25f)
+            quadTo(cx - hw, cy - hh, cx, cy - hh - 0.9f)
+            quadTo(cx + hw, cy - hh, cx + hw, cy - hh * 0.25f)
+            lineTo(cx + hw, cy + hh)
+            close()
+        }
+        if (warm) {
+            p.shader = LinearGradient(cx, cy - hh, cx, cy + hh, 0xFFFFE58A.toInt(), 0xFFD9872C.toInt(), Shader.TileMode.CLAMP)
+        } else {
+            p.shader = null
+            p.color = 0xFF1E1713.toInt()
+        }
+        c.drawPath(inner, p)
+        // Fine wooden lattice bars
+        val bar = strokePaint(0.35f, 0xCC3B2413.toInt())
+        c.drawLine(cx, cy - hh - 0.5f, cx, cy + hh, bar)
+        c.drawLine(cx - hw, cy + hh * 0.1f, cx + hw, cy + hh * 0.1f, bar)
+        // Projecting wooden sill
+        c.drawLine(cx - hw - 1.0f, cy + hh + 0.7f, cx + hw + 1.0f, cy + hh + 0.7f, strokePaint(0.85f, 0xFF7D532E.toInt()))
+    }
+
+    /**
+     * Dressed stone foundation plinth placed beneath upgraded buildings (Level 2/3).
+     */
+    fun drawStonePlinth(c: Canvas, cx: Float, baseY: Float, hw: Float, hh: Float, height: Float = 3.2f, seed: Int = 1) {
+        drawIsoBoxDetailed(
+            c, cx, baseY + 1.4f, hw + 1.4f, hh + 0.8f, height,
+            0xFFD6CEBE.toInt(), 0xFFA69E8E.toInt(), 0xFF787266.toInt(),
+            texturedStone = true, seed = seed,
+        )
+    }
+
+    /**
+     * Architectural level 2 / level 3 visual refinement trim (decorative cornice band,
+     * glazed turquoise tile accent, courtyard lantern, and pennant finial) so upgrades
+     * are immediately recognizable without scaling or flattening the silhouette.
+     */
+    fun drawUpgradeTrim(
+        c: Canvas, cx: Float, baseY: Float, hw: Float, hh: Float, roofTopY: Float,
+        level: Int, faction: Faction,
+    ) {
+        if (level < 2) return
+        val p = fillPaint()
+        // Warm brass/timber lantern mounted near the front corner
+        val lx = cx - hw * 0.52f
+        val ly = baseY + hh * 0.25f - 6.5f
+        p.shader = RadialGradient(lx, ly, 5.5f, intArrayOf(0xAAFFD56B.toInt(), Color.TRANSPARENT), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(lx, ly, 5.5f, p)
+        p.shader = null
+        p.color = 0xFFFFE791.toInt()
+        c.drawCircle(lx, ly, 1.35f, p)
+        c.drawCircle(lx, ly, 1.35f, strokePaint(0.4f, 0xFF3E2E1D.toInt()))
+
+        if (level >= 3) {
+            // Glazed Persian turquoise ceramic frieze dot strip & golden finial banner
+            val tileColor = 0xFF2E9C96.toInt()
+            for (i in -2..2) {
+                val tx = cx + i * (hw * 0.28f)
+                val ty = baseY - 1.5f + kotlin.math.abs(i) * (hh * 0.14f) - 9.5f
+                p.color = if (i % 2 == 0) tileColor else 0xFFF2C94C.toInt()
+                c.drawCircle(tx, ty, 0.95f, p)
+            }
+            // Small carved roof finial & pennant
+            drawBannerDetailed(c, cx + hw * 0.35f, roofTopY + 5f, faction)
+        }
     }
 }

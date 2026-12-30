@@ -334,14 +334,22 @@ object BuildingCatalog {
         BuildingType.ROYAL_FORTRESS,
     )
 
-    fun isWallOrTower(type: BuildingType): Boolean = type in setOf(
-        BuildingType.WALL,
-        BuildingType.WOOD_WALL,
+    fun isWall(type: BuildingType): Boolean =
+        type == BuildingType.WALL || type == BuildingType.WOOD_WALL
+
+    fun isTower(type: BuildingType): Boolean = type in setOf(
         BuildingType.WATCHTOWER,
         BuildingType.SQUARE_TOWER,
         BuildingType.ROUND_TOWER,
         BuildingType.WOOD_TOWER,
     )
+
+    fun isGate(type: BuildingType): Boolean =
+        type == BuildingType.GATE || type == BuildingType.WOOD_GATE
+
+    fun isWallOrTower(type: BuildingType): Boolean = isWall(type) || isTower(type)
+
+    fun isFortification(type: BuildingType): Boolean = isWallOrTower(type) || isGate(type)
 
     fun isStairs(type: BuildingType): Boolean = type == BuildingType.STAIRS || type == BuildingType.WOOD_STAIRS
 

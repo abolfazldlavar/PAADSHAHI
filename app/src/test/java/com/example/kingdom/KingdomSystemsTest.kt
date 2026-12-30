@@ -34,6 +34,20 @@ class KingdomSystemsTest {
     }
 
     @Test
+    fun isometricRotation360RoundTripMatchesAcrossAllAngles() {
+        val angles = listOf(0f, 37f, 90f, 135f, 180f, 225f, 270f, 330f, 360f)
+        for (angle in angles) {
+            val cam = IsometricMath.centerCameraOn(20.5f, 28.5f, 1.1f, angle)
+            val screen = IsometricMath.gridToScreen(24.5f, 22.5f, cam, 1280f, 720f)
+            val (gx, gy) = IsometricMath.screenToGrid(screen.x, screen.y, cam, 1280f, 720f)
+            assertEquals("Expected exact gx at $angle deg", 24, gx)
+            assertEquals("Expected exact gy at $angle deg", 22, gy)
+        }
+        val rotated = IsometricMath.rotateCamera(IsometricMath.centerCameraOn(20f, 20f, 1f, 350f), 25f)
+        assertEquals(15f, rotated.rotationDeg, 0.001f)
+    }
+
+    @Test
     fun worldGeneratorBuildsValidChunkedMapWithRoadAndBridges() {
         val tiles = WorldMapGenerator.generate(12345L)
         assertEquals(GameConstants.MAP_SIZE, tiles.size)
@@ -389,5 +403,160 @@ class KingdomSystemsTest {
         assertEquals(ResourceType.WOOD, prod!!.resource)
         assertEquals(5, prod.amount)
     }
-}
 
+    @Test
+    fun wallAutoTilerComputesAllSixteenBitmaskShapesAndLinks() {
+        val tiler = com.example.kingdom.ui.graphics.WallAutoTiler
+        assertEquals(tiler.javaClass.declaredClasses.size >= 0, true)
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.ISOLATED, tiler.classifyShape(0))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.END_N, tiler.classifyShape(tiler.BIT_NORTH))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.END_E, tiler.classifyShape(tiler.BIT_EAST))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.END_S, tiler.classifyShape(tiler.BIT_SOUTH))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.END_W, tiler.classifyShape(tiler.BIT_WEST))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.STRAIGHT_NS, tiler.classifyShape(tiler.BIT_NORTH or tiler.BIT_SOUTH))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.STRAIGHT_EW, tiler.classifyShape(tiler.BIT_EAST or tiler.BIT_WEST))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.CORNER_NE, tiler.classifyShape(tiler.BIT_NORTH or tiler.BIT_EAST))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.CORNER_ES, tiler.classifyShape(tiler.BIT_EAST or tiler.BIT_SOUTH))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.CORNER_SW, tiler.classifyShape(tiler.BIT_SOUTH or tiler.BIT_WEST))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.CORNER_WN, tiler.classifyShape(tiler.BIT_WEST or tiler.BIT_NORTH))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.T_NES, tiler.classifyShape(tiler.BIT_NORTH or tiler.BIT_EAST or tiler.BIT_SOUTH))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.T_ESW, tiler.classifyShape(tiler.BIT_EAST or tiler.BIT_SOUTH or tiler.BIT_WEST))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.T_SWN, tiler.classifyShape(tiler.BIT_SOUTH or tiler.BIT_WEST or tiler.BIT_NORTH))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.T_WNE, tiler.classifyShape(tiler.BIT_WEST or tiler.BIT_NORTH or tiler.BIT_EAST))
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.CROSS, tiler.classifyShape(0xF))
+
+        val fortList = listOf(
+            BuildingEntity(1, BuildingType.WALL, Faction.PLAYER, 10, 10, 400, 400),
+            BuildingEntity(2, BuildingType.GATE, Faction.PLAYER, 10, 9, 600, 600),
+            BuildingEntity(3, BuildingType.WATCHTOWER, Faction.PLAYER, 11, 10, 500, 500),
+            BuildingEntity(4, BuildingType.WALL, Faction.ENEMY, 10, 11, 400, 400), // different faction must NOT connect
+        )
+        val mask = tiler.computeMaskFromList(fortList, 10, 10, Faction.PLAYER)
+        assertEquals(tiler.BIT_NORTH or tiler.BIT_EAST, mask)
+        assertEquals(com.example.kingdom.ui.graphics.WallAutoTiler.WallShape.CORNER_NE, tiler.classifyShape(mask))
+        assertTrue(tiler.isWoodFort(BuildingType.WOOD_WALL))
+        org.junit.Assert.assertFalse(tiler.isWoodFort(BuildingType.WALL))
+    }
+
+    @Test
+    fun saveDtoPreservesGateOpenStateAndFelledStumps() {
+        val gateClosed = com.example.kingdom.save.SavedBuildingDto(
+            id = 7,
+            type = BuildingType.GATE.name,
+            faction = Faction.PLAYER.name,
+            x = 18,
+            y = 50,
+            hp = 600,
+            maxHp = 600,
+            level = 1,
+            buildProgress = 1f,
+            isOpen = false,
+        )
+        val legacyDefault = com.example.kingdom.save.SavedBuildingDto(
+            id = 8,
+            type = BuildingType.WOOD_GATE.name,
+            faction = Faction.PLAYER.name,
+            x = 19,
+            y = 50,
+            hp = 350,
+            maxHp = 350,
+            level = 1,
+            buildProgress = 1f,
+        )
+        val dto = com.example.kingdom.save.KingdomSaveDto(
+            mapSeed = 42L,
+            resources = ResourceStock(),
+            population = 8,
+            happiness = 75,
+            taxLevel = com.example.kingdom.core.TaxLevel.LOW.name,
+            dayNumber = 2,
+            timeOfDay = 0.4f,
+            enemyWavesDefeated = 0,
+            waveIndex = 0,
+            nextWaveTimer = 80f,
+            buildingsConstructed = 2,
+            unitsTrained = 0,
+            enemiesDefeated = 0,
+            tradesCompleted = 0,
+            unlockedTechIds = emptyList(),
+            unlockedAchievementIds = emptyList(),
+            quests = emptyList(),
+            buildings = listOf(gateClosed, legacyDefault),
+            units = emptyList(),
+            exploredCoords = emptyList(),
+            felledStumps = listOf(56 * GameConstants.MAP_SIZE + 18, 55 * GameConstants.MAP_SIZE + 19),
+        )
+        org.junit.Assert.assertFalse(dto.buildings.first().isOpen)
+        assertTrue(dto.buildings.last().isOpen)
+        assertEquals(2, dto.felledStumps.size)
+    }
+
+    @Test
+    fun organicWorldMapsKeepDepositsWaterAndWalkableBases() {
+        for (template in listOf(
+            com.example.kingdom.core.MapTemplate.RIVER_VALLEY,
+            com.example.kingdom.core.MapTemplate.EMERALD_DELTA,
+            com.example.kingdom.core.MapTemplate.DESERT_OASIS,
+            com.example.kingdom.core.MapTemplate.VOLCANIC_CRATER,
+        )) {
+            val tiles = WorldMapGenerator.generate(12345L, template)
+            assertTrue("Player base walkable on $template", tiles[WorldMapGenerator.playerStart.y][WorldMapGenerator.playerStart.x].terrain.walkable)
+            assertTrue("Enemy base walkable on $template", tiles[WorldMapGenerator.enemyStart.y][WorldMapGenerator.enemyStart.x].terrain.walkable)
+            assertTrue("Pitch marsh present on $template", tiles.any { row -> row.any { it.terrain == TerrainType.PITCH_MARSH } })
+            assertTrue("Lake present on $template", tiles.any { row -> row.any { it.terrain == TerrainType.LAKE } })
+            assertTrue("Stone deposit present on $template", tiles.any { row -> row.any { it.terrain == TerrainType.STONE_DEPOSIT } })
+            assertTrue("Iron deposit present on $template", tiles.any { row -> row.any { it.terrain == TerrainType.IRON_DEPOSIT } })
+        }
+    }
+
+    @Test
+    fun environmentWeatherMatchesBiomeAndCycles() {
+        val desertStates = (1..7).map {
+            com.example.kingdom.ui.graphics.EnvironmentWeatherRenderer.resolveWeather(
+                com.example.kingdom.core.MapTemplate.DESERT_OASIS, it, 0.35f,
+            )
+        }.toSet()
+        assertTrue("Desert should have desert dust", desertStates.contains(com.example.kingdom.ui.graphics.WeatherCondition.DESERT_DUST))
+        org.junit.Assert.assertFalse("Desert should not snow", desertStates.contains(com.example.kingdom.ui.graphics.WeatherCondition.HIGHLAND_SNOW))
+
+        val highlandStates = (1..7).map {
+            com.example.kingdom.ui.graphics.EnvironmentWeatherRenderer.resolveWeather(
+                com.example.kingdom.core.MapTemplate.HIGHLAND_CASCADES, it, 0.35f,
+            )
+        }.toSet()
+        assertTrue("Highland should experience snow", highlandStates.contains(com.example.kingdom.ui.graphics.WeatherCondition.HIGHLAND_SNOW))
+
+        val riverStates = (1..7).map {
+            com.example.kingdom.ui.graphics.EnvironmentWeatherRenderer.resolveWeather(
+                com.example.kingdom.core.MapTemplate.RIVER_VALLEY, it, 0.35f,
+            )
+        }.toSet()
+        assertTrue("River valley should have rain", riverStates.contains(com.example.kingdom.ui.graphics.WeatherCondition.LIGHT_RAIN))
+        assertTrue("River valley should have mist", riverStates.contains(com.example.kingdom.ui.graphics.WeatherCondition.MIST))
+    }
+
+    @Test
+    fun assetValidatorCoversAllEnumsAndVariants() {
+        val report = com.example.kingdom.ui.graphics.AssetValidator.validateCatalog()
+        assertTrue("Asset validator issues: ${report.issues}", report.isValid)
+        assertEquals(TerrainType.entries.size * 4, report.terrainEntryCount)
+        assertEquals(BuildingType.entries.size * Faction.entries.size * 3 * 4, report.buildingEntryCount)
+        assertEquals(UnitType.entries.size * Faction.entries.size * 4, report.unitEntryCount)
+        assertEquals(com.example.kingdom.core.AnimalType.entries.size * 3, report.animalEntryCount)
+    }
+
+    @Test
+    fun buildingAndUnitVariantKeysStayInValidBounds() {
+        assertEquals(1, com.example.kingdom.ui.graphics.AssetValidator.clampBuildingLevel(0))
+        assertEquals(2, com.example.kingdom.ui.graphics.AssetValidator.clampBuildingLevel(2))
+        assertEquals(3, com.example.kingdom.ui.graphics.AssetValidator.clampBuildingLevel(9))
+        for (i in -5..12) {
+            val bv = com.example.kingdom.ui.graphics.AssetValidator.maskBuildingVariant(i)
+            val uv = com.example.kingdom.ui.graphics.AssetValidator.maskUnitVariant(i)
+            val av = com.example.kingdom.ui.graphics.AssetValidator.normalizeAnimalVariant(i)
+            assertTrue("building variant in 0..3", bv in 0..3)
+            assertTrue("unit variant in 0..3", uv in 0..3)
+            assertTrue("animal variant in 0..2", av in 0..2)
+        }
+    }
+}

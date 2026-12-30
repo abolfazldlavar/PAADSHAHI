@@ -195,4 +195,62 @@ object KingdomAi {
             }
         }
     }
+
+    /**
+     * Naturally regrows wildlife (deer, sheep, wolves, fish, birds) inside their matching habitats
+     * whenever the ecosystem drops below its target cap (e.g., after hunting).
+     */
+    fun respawnEcosystemWildlife(
+        animals: List<AnimalEntity>,
+        tiles: Array<Array<TileData>>,
+        buildings: List<BuildingEntity>,
+        targetCap: Int,
+        nextId: () -> Int,
+    ): List<AnimalEntity> {
+        if (animals.size >= targetCap || tiles.isEmpty()) return animals
+        val rng = Random(System.nanoTime())
+        val size = GameConstants.MAP_SIZE
+        val blocked = buildings.map { (it.y * size) + it.x }.toHashSet()
+
+        val desiredType = when {
+            animals.count { it.type == AnimalType.DEER } < (targetCap * 0.28f).toInt().coerceAtLeast(3) -> AnimalType.DEER
+            animals.count { it.type == AnimalType.SHEEP } < (targetCap * 0.22f).toInt().coerceAtLeast(3) -> AnimalType.SHEEP
+            animals.count { it.type == AnimalType.FISH } < (targetCap * 0.22f).toInt().coerceAtLeast(3) -> AnimalType.FISH
+            animals.count { it.type == AnimalType.BIRD } < (targetCap * 0.16f).toInt().coerceAtLeast(2) -> AnimalType.BIRD
+            animals.count { it.type == AnimalType.WOLF } < (targetCap * 0.12f).toInt().coerceAtLeast(2) -> AnimalType.WOLF
+            else -> AnimalType.entries[rng.nextInt(AnimalType.entries.size)]
+        }
+
+        for (attempt in 0 until 45) {
+            val gx = rng.nextInt(4, size - 4)
+            val gy = rng.nextInt(4, size - 4)
+            val tile = tiles[gy][gx]
+            val ok = when (desiredType) {
+                AnimalType.FISH -> tile.terrain == TerrainType.LAKE || tile.terrain == TerrainType.WATER
+                AnimalType.BIRD -> true
+                AnimalType.WOLF -> (tile.terrain == TerrainType.GRASS || tile.terrain == TerrainType.FOREST) && !blocked.contains(gy * size + gx)
+                else -> (tile.terrain == TerrainType.GRASS || tile.terrain == TerrainType.FERTILE) && !blocked.contains(gy * size + gx)
+            }
+            if (!ok) continue
+            val speed = when (desiredType) {
+                AnimalType.BIRD -> 1.9f
+                AnimalType.WOLF -> 1.25f
+                AnimalType.DEER -> 1.15f
+                AnimalType.FISH -> 0.55f
+                AnimalType.SHEEP -> 0.7f
+            }
+            val spawned = AnimalEntity(
+                id = nextId(),
+                type = desiredType,
+                x = gx + 0.5f,
+                y = gy + 0.5f,
+                targetX = gx + 0.5f,
+                targetY = gy + 0.5f,
+                speed = speed,
+                waitTimer = if (desiredType == AnimalType.BIRD) 0f else rng.nextFloat() * 1.5f,
+            )
+            return animals + spawned
+        }
+        return animals
+    }
 }

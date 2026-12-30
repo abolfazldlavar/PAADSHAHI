@@ -46,7 +46,9 @@ object Pathfinder {
         for (b in buildings) {
             val spec = BuildingCatalog.of(b.type)
             val key = pack(b.x, b.y)
-            val passable = (spec.walkable && b.faction == faction) || (allowWallClimb && key in climbableWalls)
+            val gateOpen = !BuildingCatalog.isGate(b.type) || b.isOpen
+            val groundPassable = spec.walkable && b.faction == faction && gateOpen
+            val passable = groundPassable || (allowWallClimb && key in climbableWalls)
             if (!passable) {
                 blocked.add(key)
             }
@@ -120,7 +122,7 @@ object Pathfinder {
         val queue = ArrayDeque<GridPoint>()
         val stairs = buildings.filter { it.faction == faction && BuildingCatalog.isStairs(it.type) }
         for (b in buildings) {
-            if (b.faction == faction && BuildingCatalog.isWallOrTower(b.type)) {
+            if (b.faction == faction && BuildingCatalog.isFortification(b.type)) {
                 wallCoords.add(pack(b.x, b.y))
             }
         }

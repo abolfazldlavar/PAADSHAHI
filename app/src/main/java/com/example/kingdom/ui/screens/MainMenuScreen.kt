@@ -112,6 +112,7 @@ fun MainMenuScreen(
     onOpenHelp: () -> Unit,
     onOpenStore: () -> Unit = {},
     onOpenGallery: () -> Unit = {},
+    onOpenShowcase: () -> Unit = {},
     adsRemoved: Boolean = false,
 ) {
     var step by remember { mutableStateOf(MenuStep.ROOT) }
@@ -134,6 +135,7 @@ fun MainMenuScreen(
             onContinue = onContinue,
             onOpenStore = onOpenStore,
             onOpenGallery = onOpenGallery,
+            onOpenShowcase = onOpenShowcase,
             onOpenSaves = onOpenSaves,
             onOpenSettings = onOpenSettings,
             onOpenAbout = onOpenAbout,
@@ -185,6 +187,7 @@ private fun RootBannerMenu(
     onContinue: () -> Unit,
     onOpenStore: () -> Unit,
     onOpenGallery: () -> Unit,
+    onOpenShowcase: () -> Unit,
     onOpenSaves: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -287,6 +290,7 @@ private fun RootBannerMenu(
                     }
                     OrnateBronzeButton("فروشگاه", "menu_store_button", false, onOpenStore)
                     OrnateBronzeButton("نگارخانه و موسیقی", "menu_gallery_button", false, onOpenGallery)
+                    OrnateBronzeButton("صحنه نمونه HD", "village_showcase_button", false, onOpenShowcase)
                     OrnateBronzeButton("بارگذاری ذخیره", "menu_saves_button", false, onOpenSaves)
                     OrnateBronzeButton("تنظیمات", "menu_settings_button", false, onOpenSettings)
                     OrnateBronzeButton("درباره بازی", "menu_about_button", false, onOpenAbout)

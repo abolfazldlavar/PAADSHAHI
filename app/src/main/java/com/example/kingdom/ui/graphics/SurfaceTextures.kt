@@ -31,6 +31,11 @@ internal object SurfaceTextures {
     private var waterBitmap: Bitmap? = null
     private var graniteBitmap: Bitmap? = null
     private var soilBitmap: Bitmap? = null
+    private var mudBrickBitmap: Bitmap? = null
+    private var thatchBitmap: Bitmap? = null
+    private var metalBitmap: Bitmap? = null
+    private var fabricBitmap: Bitmap? = null
+    private var leatherBitmap: Bitmap? = null
 
     fun ensureLoaded(context: Context?) {
         if (initialized && (context == null || stoneBitmap != null)) return
@@ -44,6 +49,11 @@ internal object SurfaceTextures {
         if (waterBitmap == null) waterBitmap = buildWaterCaustics(256)
         if (graniteBitmap == null) graniteBitmap = buildGraniteNoise(256)
         if (soilBitmap == null) soilBitmap = buildSoilNoise(256)
+        if (mudBrickBitmap == null) mudBrickBitmap = buildMudBrickAdobe(256)
+        if (thatchBitmap == null) thatchBitmap = buildThatchRoof(256)
+        if (metalBitmap == null) metalBitmap = buildForgedMetal(192)
+        if (fabricBitmap == null) fabricBitmap = buildWovenFabric(128)
+        if (leatherBitmap == null) leatherBitmap = buildStitchedLeather(128)
         initialized = true
     }
 
@@ -110,12 +120,32 @@ internal object SurfaceTextures {
     fun soilShader(scale: Float = 0.22f, skewY: Float = 0f, variant: Int = 0): BitmapShader? =
         makeShader(soilBitmap, scale, scale, skewY = skewY, tx = variant * 21f, ty = variant * 15f)
 
+    fun mudBrickShader(scale: Float = 0.14f, skewY: Float = 0f, seed: Int = 0): BitmapShader? =
+        makeShader(mudBrickBitmap ?: soilBitmap, scale, scale, skewY = skewY, tx = (seed * 19) % 64f, ty = (seed * 13) % 64f)
+
+    fun thatchRoofShader(scale: Float = 0.16f, skewX: Float = 0f, skewY: Float = 0f, seed: Int = 0): BitmapShader? =
+        makeShader(thatchBitmap ?: soilBitmap, scale, scale, skewX = skewX, skewY = skewY, tx = (seed * 17) % 64f, ty = (seed * 11) % 64f)
+
+    fun metalShader(scale: Float = 0.22f, skewY: Float = 0f, seed: Int = 0): BitmapShader? =
+        makeShader(metalBitmap ?: graniteBitmap, scale, scale, skewY = skewY, tx = (seed * 11) % 48f, ty = (seed * 7) % 48f)
+
+    fun fabricShader(scale: Float = 0.28f, seed: Int = 0): BitmapShader? =
+        makeShader(fabricBitmap, scale, scale, tx = (seed * 9) % 32f, ty = (seed * 5) % 32f)
+
+    fun leatherShader(scale: Float = 0.26f, seed: Int = 0): BitmapShader? =
+        makeShader(leatherBitmap, scale, scale, tx = (seed * 13) % 32f, ty = (seed * 7) % 32f)
+
     /** Exposed raw bitmaps for smooth sloped terrain quads & animated water overlays in [WorldCanvas]. */
     fun rawGrass(): Bitmap? = grassBitmap
     fun rawSand(): Bitmap? = sandBitmap
     fun rawGranite(): Bitmap? = graniteBitmap
     fun rawSoil(): Bitmap? = soilBitmap
     fun rawWater(): Bitmap? = waterBitmap
+    fun rawMudBrick(): Bitmap? = mudBrickBitmap
+    fun rawThatch(): Bitmap? = thatchBitmap
+    fun rawMetal(): Bitmap? = metalBitmap
+    fun rawFabric(): Bitmap? = fabricBitmap
+    fun rawLeather(): Bitmap? = leatherBitmap
 
     // --- Seamless Periodic Procedural Micro-Textures ---
 
@@ -220,6 +250,150 @@ internal object SurfaceTextures {
                 val r = (lum * 224).toInt().coerceIn(0, 255)
                 val g = (lum * 182).toInt().coerceIn(0, 255)
                 val b = (lum * 134).toInt().coerceIn(0, 255)
+                pixels[y * size + x] = Color.argb(255, r, g, b)
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        return bmp
+    }
+
+    /**
+     * Hand-plastered Persian kahgel / adobe mud-brick wall texture with subtle straw flecks,
+     * staggered sun-baked brick seams, and natural weathering pits.
+     */
+    private fun buildMudBrickAdobe(size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val inv = 1f / size
+        for (y in 0 until size) {
+            val v = y * inv
+            val row = (v * 10f).toInt()
+            val rowFrac = v * 10f - row
+            val rowOffset = if (row % 2 == 0) 0f else 0.5f
+            for (x in 0 until size) {
+                val u = x * inv
+                val colVal = u * 5f + rowOffset
+                val colFrac = colVal - floor(colVal)
+                val plaster = fbm(u, v, 8, 4, 919)
+                val pit = tileableNoise(u * 40f, v * 40f, 40, 1021)
+                val straw = hash2(x / 2, y / 2, 1103)
+                // Soft recessed mortar seams showing under aging kahgel plaster
+                val hMortar = if (rowFrac < 0.11f) (1f - rowFrac / 0.11f) * 0.22f else 0f
+                val vMortar = if (colFrac < 0.06f) (1f - colFrac / 0.06f) * 0.17f else 0f
+                val crackRaw = 1f - abs(fbm(u * 1.5f, v * 1.5f, 6, 2, 1217) * 2f - 1f)
+                val crack = if (crackRaw > 0.93f) (crackRaw - 0.93f) * 3.8f else 0f
+                val lum = (0.72f + (plaster - 0.5f) * 0.26f + (pit - 0.5f) * 0.10f - hMortar - vMortar - crack * 0.35f)
+                    .coerceIn(0.32f, 0.98f)
+                var r = (lum * 228f).toInt()
+                var g = (lum * 198f).toInt()
+                var b = (lum * 150f).toInt()
+                // Crisp golden straw flecks embedded in the clay-straw mixture
+                if (straw > 0.945f) {
+                    r = (r + 28).coerceAtMost(255)
+                    g = (g + 24).coerceAtMost(255)
+                    b = (b + 6).coerceAtMost(255)
+                }
+                pixels[y * size + x] = Color.argb(255, r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        return bmp
+    }
+
+    /**
+     * Traditional Persian straw-and-clay earthen thatch roofing with directional reed bundles,
+     * layered eaves banding, and weathered clay binding.
+     */
+    private fun buildThatchRoof(size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val inv = 1f / size
+        for (y in 0 until size) {
+            val v = y * inv
+            val band = ((v * 6f) - floor(v * 6f))
+            val bandShadow = if (band > 0.86f) (band - 0.86f) / 0.14f * 0.34f else 0f
+            for (x in 0 until size) {
+                val u = x * inv
+                val reed = tileableNoise(u * 64f, v * 10f, 64, 1307)
+                val clump = fbm(u, v * 0.6f, 8, 3, 1423)
+                val clayPatch = if (fbm(u + 0.3f, v + 0.2f, 5, 2, 1511) > 0.67f) 0.14f else 0f
+                val lum = (0.58f + (reed - 0.5f) * 0.36f + (clump - 0.5f) * 0.28f - bandShadow - clayPatch)
+                    .coerceIn(0.24f, 0.96f)
+                val r = (lum * 224f + clayPatch * 22f).toInt().coerceIn(0, 255)
+                val g = (lum * 184f).toInt().coerceIn(0, 255)
+                val b = (lum * 104f).toInt().coerceIn(0, 255)
+                pixels[y * size + x] = Color.argb(255, r, g, b)
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        return bmp
+    }
+
+    /**
+     * Hammered/brushed forged iron and steel micro-texture for armour, gates, weapons, and helmets.
+     */
+    private fun buildForgedMetal(size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val inv = 1f / size
+        for (y in 0 until size) {
+            val v = y * inv
+            for (x in 0 until size) {
+                val u = x * inv
+                val brush = tileableNoise(u * 12f, v * 72f, 72, 1609) * 0.24f - 0.12f
+                val hammer = fbm(u, v, 10, 3, 1709)
+                val lum = (0.64f + brush + (hammer - 0.5f) * 0.28f).coerceIn(0.26f, 0.98f)
+                val r = (lum * 196f).toInt().coerceIn(0, 255)
+                val g = (lum * 204f).toInt().coerceIn(0, 255)
+                val b = (lum * 218f).toInt().coerceIn(0, 255)
+                pixels[y * size + x] = Color.argb(255, r, g, b)
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        return bmp
+    }
+
+    /**
+     * Fine woven linen/wool crosshatch textile texture for Persian tunics, sashes, rugs, and banners.
+     */
+    private fun buildWovenFabric(size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        for (y in 0 until size) {
+            for (x in 0 until size) {
+                val warp = (x / 2) % 2 == 0
+                val weft = (y / 2) % 2 == 0
+                val grain = hash2(x / 2, y / 2, 1811) * 0.10f - 0.05f
+                val weave = when {
+                    warp && weft -> 0.88f
+                    warp || weft -> 0.78f
+                    else -> 0.68f
+                }
+                val v = ((weave + grain) * 245f).toInt().coerceIn(135, 255)
+                pixels[y * size + x] = Color.argb(255, v, (v * 0.98f).toInt(), (v * 0.94f).toInt())
+            }
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        return bmp
+    }
+
+    /**
+     * Tanned natural leather pebble-grain micro-texture for boots, bracers, belts, and saddles.
+     */
+    private fun buildStitchedLeather(size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val inv = 1f / size
+        for (y in 0 until size) {
+            val v = y * inv
+            for (x in 0 until size) {
+                val u = x * inv
+                val pore = fbm(u, v, 14, 3, 1907)
+                val crease = sin((u * 6f + pore * 1.8f) * PI * 2f).toFloat() * 0.08f
+                val lum = (0.56f + (pore - 0.5f) * 0.30f + crease).coerceIn(0.25f, 0.90f)
+                val r = (lum * 196f).toInt().coerceIn(0, 255)
+                val g = (lum * 134f).toInt().coerceIn(0, 255)
+                val b = (lum * 82f).toInt().coerceIn(0, 255)
                 pixels[y * size + x] = Color.argb(255, r, g, b)
             }
         }

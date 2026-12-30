@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -41,10 +42,19 @@ import com.example.kingdom.core.GameConstants
 import com.example.kingdom.core.GameSettings
 import com.example.kingdom.core.TerrainType
 import com.example.kingdom.core.UnitEntity
+import com.example.kingdom.core.UnitOrderType
 import com.example.kingdom.core.UnitType
 import com.example.kingdom.core.WorkerTaskState
 import com.example.kingdom.military.CombatSystem
 import com.example.kingdom.ui.GameUiState
+import com.example.kingdom.ui.graphics.OrganicTerrainRenderer.drawFallingTree
+import com.example.kingdom.ui.graphics.OrganicTerrainRenderer.drawGroundDecals
+import com.example.kingdom.ui.graphics.OrganicTerrainRenderer.drawOrganicEdgeBlends
+import com.example.kingdom.ui.graphics.OrganicTerrainRenderer.drawSeamlessTarSwamp
+import com.example.kingdom.ui.graphics.OrganicTerrainRenderer.drawShorelineVegetation
+import com.example.kingdom.ui.graphics.WallAutoTiler.drawAnimatedGatehouse
+import com.example.kingdom.ui.graphics.WallAutoTiler.drawSeamlessWall
+import com.example.kingdom.ui.graphics.WallAutoTiler.drawWallPlacementPreview
 import com.example.kingdom.world.IsometricMath
 import kotlin.math.PI
 import kotlin.math.cos
@@ -59,6 +69,7 @@ fun WorldCanvas(
     onTapGrid: (Int, Int) -> Unit,
     onPan: (Float, Float) -> Unit,
     onZoom: (Float) -> Unit,
+    onRotate: (Float) -> Unit = {},
     canPlaceAt: (BuildingType, Int, Int) -> Boolean,
     canMoveAt: (Int, Int, Int) -> Boolean = { _, _, _ -> false },
     modifier: Modifier = Modifier,
@@ -103,9 +114,10 @@ fun WorldCanvas(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
+                detectTransformGestures { _, pan, zoom, rotation ->
                     if (pan != Offset.Zero) onPan(pan.x, pan.y)
                     if (zoom != 1f) onZoom(zoom)
+                    if (rotation != 0f) onRotate(-rotation)
                 }
             }
             .pointerInput(state.camera, state.pendingBuildType, state.movingBuildingId, state.isMoveMode, state.isDemolishMode, state.selectedUnitIds) {
@@ -167,10 +179,15 @@ fun WorldCanvas(
         val bldDrawH = (76f * z).roundToInt().coerceAtLeast(1)
         val propDrawW = (64f * z).roundToInt().coerceAtLeast(1)
         val propDrawH = (58f * z).roundToInt().coerceAtLeast(1)
+        val treeDrawW = (86f * z).roundToInt().coerceAtLeast(1)
+        val treeDrawH = (82f * z).roundToInt().coerceAtLeast(1)
+        val stumpDrawW = (44f * z).roundToInt().coerceAtLeast(1)
+        val stumpDrawH = (32f * z).roundToInt().coerceAtLeast(1)
         val unitDrawW = (32f * z).roundToInt().coerceAtLeast(1)
         val unitDrawH = (36f * z).roundToInt().coerceAtLeast(1)
         val animalDraw = (24f * z).roundToInt().coerceAtLeast(1)
         val elevUnit = 10.5f * z
+        val fallingTreesByCoord = if (state.fallingTrees.isEmpty()) emptyMap() else state.fallingTrees.associateBy { it.y * mapSize + it.x }
 
         fun sampleElevPx(gx: Float, gy: Float): Float {
             val fx = gx.coerceIn(0f, (mapSize - 0.001f))
@@ -208,27 +225,47 @@ fun WorldCanvas(
         val (trX, trY) = IsometricMath.screenToGrid(w, 0f, cam, w, h)
         val (blX, blY) = IsometricMath.screenToGrid(0f, h, cam, w, h)
         val (brX, brY) = IsometricMath.screenToGrid(w, h, cam, w, h)
-        val minDiag = (minOf(tlX + tlY, trX + trY, blX + blY, brX + brY) - 4).coerceAtLeast(0)
-        val maxDiag = (maxOf(tlX + tlY, trX + trY, blX + blY, brX + brY) + 6).coerceAtMost((mapSize - 1) * 2)
-        val minXBound = (minOf(tlX, trX, blX, brX) - 3).coerceAtLeast(0)
-        val maxXBound = (maxOf(tlX, trX, blX, brX) + 3).coerceAtMost(mapSize - 1)
-        val minYBound = (minOf(tlY, trY, blY, brY) - 3).coerceAtLeast(0)
+        val minXBound = (minOf(tlX, trX, blX, brX) - 4).coerceAtLeast(0)
+        val maxXBound = (maxOf(tlX, trX, blX, brX) + 4).coerceAtMost(mapSize - 1)
+        val minYBound = (minOf(tlY, trY, blY, brY) - 4).coerceAtLeast(0)
         val maxYBound = (maxOf(tlY, trY, blY, brY) + 5).coerceAtMost(mapSize - 1)
         val showParticles = settings.showParticles && settings.graphicsQuality.particleScale > 0.2f
+        // Crisp authentic pixel-art scaling close-up; anti-shimmer low filter when zoomed far out
+        val spriteFilter = if (z >= 0.85f) FilterQuality.None else FilterQuality.Low
+        val lodLowZoom = z < 0.72f
         val pendingType = state.pendingBuildType
         val pendingSpec = pendingType?.let { BuildingCatalog.of(it) }
         val requiredDeposit = pendingSpec?.requiredTerrain
         val highlightShoreline = pendingType == BuildingType.FISHING_DOCK
         val highlightPitchMarsh = pendingType == BuildingType.PITCH_RIG
 
-        for (sum in minDiag..maxDiag) {
-            val startX = maxOf(minXBound, sum - maxYBound)
-            val endX = minOf(maxXBound, sum - minYBound)
-            for (x in startX..endX) {
-                val y = sum - x
-                if (y !in 0 until mapSize || x !in 0 until mapSize) continue
-                val tile = tiles[y][x]
-                if (!IsometricMath.isTileVisible(x, y, cam, w, h, margin = 130f * z)) continue
+        // Collect visible tiles and sort strictly back-to-front for ANY 0°–360° camera rotation
+        val rad = (cam.rotationDeg * PI / 180.0).toFloat()
+        val depthCX = if (cam.rotationDeg == 0f) 1f else (cos(rad) + sin(rad))
+        val depthCY = if (cam.rotationDeg == 0f) 1f else (cos(rad) - sin(rad))
+        val sortedTileKeys = ArrayList<Int>((maxXBound - minXBound + 1) * (maxYBound - minYBound + 1))
+        for (ry in minYBound..maxYBound) {
+            for (rx in minXBound..maxXBound) {
+                if (IsometricMath.isTileVisible(rx, ry, cam, w, h, margin = 130f * z)) {
+                    sortedTileKeys.add(ry * mapSize + rx)
+                }
+            }
+        }
+        sortedTileKeys.sortWith { a, b ->
+            val ax = a % mapSize
+            val ay = a / mapSize
+            val bx = b % mapSize
+            val by = b / mapSize
+            val da = ax * depthCX + ay * depthCY
+            val db = bx * depthCX + by * depthCY
+            da.compareTo(db)
+        }
+
+        for (sortedKey in sortedTileKeys) {
+            val x = sortedKey % mapSize
+            val y = sortedKey / mapSize
+            val tile = tiles[y][x]
+            run {
 
                 val isWaterTile = tile.terrain == TerrainType.WATER || tile.terrain == TerrainType.LAKE || tile.terrain == TerrainType.WATERFALL
                 val eT = if (isWaterTile) 0f else vertexElev[y][x]
@@ -267,7 +304,7 @@ fun WorldCanvas(
                         seamPaint.color = 0xFF14110E.toInt()
                         canvas.nativeCanvas.drawPath(quadPath, seamPaint)
                     }
-                    continue
+                    return@run
                 }
 
                 // Compute smooth NW->SE slope-normal directional lighting (rolling sunlit hills!)
@@ -321,18 +358,127 @@ fun WorldCanvas(
                     }
                 }
 
-                // Draw transparent vertical/surface prop (trees gently sway in highland breeze!)
+                val key = y * mapSize + x
+                val bld = buildingsByCoord[key]
+                val pTopOff = Offset(pTopRaw.x, pTopY)
+                val pRightOff = Offset(pRightRaw.x, pRightY)
+                val pBotOff = Offset(pBotRaw.x, pBotY)
+                val pLeftOff = Offset(pLeftRaw.x, pLeftY)
+
+                // Soft curved neighbor terrain blending (wet riverbanks, turquoise shallows, meadow edges) + animated foam
+                drawOrganicEdgeBlends(
+                    tiles = tiles,
+                    mapSize = mapSize,
+                    x = x,
+                    y = y,
+                    tile = tile,
+                    pTop = pTopOff,
+                    pRight = pRightOff,
+                    pBot = pBotOff,
+                    pLeft = pLeftOff,
+                    z = z,
+                    tick = tick,
+                    showFoam = showParticles,
+                )
+
+                // Seamless connected multi-lobe tar swamps (PITCH_MARSH)
+                if (tile.terrain == TerrainType.PITCH_MARSH) {
+                    drawSeamlessTarSwamp(
+                        tiles = tiles,
+                        mapSize = mapSize,
+                        x = x,
+                        y = y,
+                        cx = cx,
+                        cy = cy,
+                        cam = cam,
+                        w = w,
+                        h = h,
+                        z = z,
+                        tick = tick,
+                        showParticles = showParticles,
+                    )
+                }
+
+                // Subtle ground wildflowers, swaying grass tufts, pebbles & sand ripples
+                drawGroundDecals(
+                    x = x,
+                    y = y,
+                    tile = tile,
+                    cx = cx,
+                    cy = cy,
+                    z = z,
+                    tick = tick,
+                    hasBuilding = bld != null,
+                )
+
+                // Swaying riverside/lakeside reeds, cattails, wetland flowers & floating water lilies
+                drawShorelineVegetation(
+                    tiles = tiles,
+                    mapSize = mapSize,
+                    x = x,
+                    y = y,
+                    tile = tile,
+                    cx = cx,
+                    cy = cy,
+                    z = z,
+                    tick = tick,
+                )
+
+                // Persistent mossy cut tree stump left behind after woodcutter felling
+                if (key in state.felledStumps && bld == null && tile.terrain == TerrainType.GRASS) {
+                    val stumpSprite = atlas.getStump(x + y)
+                    drawImage(
+                        image = stumpSprite,
+                        dstOffset = IntOffset((cx - stumpDrawW * 0.5f).roundToInt(), (cy - stumpDrawH * 0.65f).roundToInt()),
+                        dstSize = IntSize(stumpDrawW, stumpDrawH),
+                        filterQuality = FilterQuality.High,
+                    )
+                }
+
+                // Active animated falling tree VFX (rotates around base with wood chips, leaves & dust)
+                val fallingAnim = fallingTreesByCoord[key]
+                if (fallingAnim != null) {
+                    val fallSprite = atlas.getTerrainProp(TerrainType.FOREST, fallingAnim.variant)
+                    if (fallSprite != null) {
+                        drawFallingTree(
+                            anim = fallingAnim,
+                            treeSprite = fallSprite,
+                            cx = cx,
+                            cy = cy,
+                            drawW = treeDrawW,
+                            drawH = treeDrawH,
+                            z = z,
+                        )
+                    }
+                }
+
+                // Draw transparent vertical/surface prop (enlarged lush trees with gentle breeze sway & selected-unit canopy fade!)
                 val propSprite = atlas.getTerrainProp(tile.terrain, tile.variant)
                 if (propSprite != null) {
-                    if (tile.terrain == TerrainType.FOREST && showParticles) {
-                        val sway = sin(tick * 0.06f + x * 0.9f + y * 0.7f) * 2.2f
-                        withTransform({
-                            rotate(degrees = sway, pivot = Offset(cx, cy + 4f * z))
-                        }) {
+                    if (tile.terrain == TerrainType.FOREST) {
+                        val hasSelectedBehind = unitsByTile[key]?.any { it.selected && it.faction == Faction.PLAYER } == true
+                        val treeAlpha = if (hasSelectedBehind) 0.56f else 1f
+                        val drawLeft = (cx - treeDrawW * 0.5f).roundToInt()
+                        val drawTop = (cy - 54f * z).roundToInt()
+                        if (showParticles) {
+                            val sway = sin(tick * 0.058f + x * 0.9f + y * 0.7f) * 2.0f
+                            withTransform({
+                                rotate(degrees = sway, pivot = Offset(cx, cy + 8f * z))
+                            }) {
+                                drawImage(
+                                    image = propSprite,
+                                    dstOffset = IntOffset(drawLeft, drawTop),
+                                    dstSize = IntSize(treeDrawW, treeDrawH),
+                                    alpha = treeAlpha,
+                                    filterQuality = FilterQuality.High,
+                                )
+                            }
+                        } else {
                             drawImage(
                                 image = propSprite,
-                                dstOffset = IntOffset((cx - propDrawW * 0.5f).roundToInt(), (cy - 34f * z).roundToInt()),
-                                dstSize = IntSize(propDrawW, propDrawH),
+                                dstOffset = IntOffset(drawLeft, drawTop),
+                                dstSize = IntSize(treeDrawW, treeDrawH),
+                                alpha = treeAlpha,
                                 filterQuality = FilterQuality.High,
                             )
                         }
@@ -389,24 +535,6 @@ fun WorldCanvas(
                             strokeWidth = 1.6f * z,
                         )
                     }
-                } else if (showParticles && tile.terrain == TerrainType.PITCH_MARSH) {
-                    // Expanding popping tar bubble ring + faint rising sulfurous mist
-                    val bp = (tick * 0.09f + x * 0.37f + y * 0.53f) % 1f
-                    val bx = cx + sin(x * 2.1f + y) * 6f * z
-                    val by = cy + cos(x + y * 1.7f) * 2.5f * z
-                    drawOval(
-                        color = Color(0xFF8AA3C4).copy(alpha = (1f - bp) * 0.72f),
-                        topLeft = Offset(bx - (2f + bp * 6.5f) * z, by - (1f + bp * 3.0f) * z),
-                        size = Size((4f + bp * 13f) * z, (2f + bp * 6f) * z),
-                        style = Stroke(width = 1.2f * z),
-                    )
-                    if (bp < 0.55f) {
-                        drawCircle(
-                            color = Color(0xFF282B36).copy(alpha = (0.55f - bp) * 0.5f),
-                            radius = (2.4f + bp * 4.5f) * z,
-                            center = Offset(bx + sin(bp * 8f) * 3f * z, by - (4f + bp * 16f) * z),
-                        )
-                    }
                 }
 
                 if (settings.showGridOverlay) {
@@ -416,8 +544,6 @@ fun WorldCanvas(
                     )
                 }
 
-                val key = y * mapSize + x
-                val bld = buildingsByCoord[key]
                 val isVisible = !settings.fogOfWarEnabled || tile.fog == FogState.VISIBLE
                 val elevPx = avgElevPx
 
@@ -433,8 +559,8 @@ fun WorldCanvas(
                         val sp = IsometricMath.gridToScreen(animal.x, animal.y, cam, w, h)
                         val aElevPx = if (animal.type == AnimalType.FISH || isWaterTile) 0f else sampleElevPx(animal.x, animal.y)
                         val isMoving = animal.waitTimer <= 0.05f
-                        val aWalkFrame = walkFrameFor(animal.animPhase, active = isMoving || animal.type == AnimalType.FISH)
-                        val sprite = atlas.getAnimal(animal.type, animal.facingLeft, aWalkFrame)
+                        val aWalkFrame = walkFrameFor(if (lodLowZoom) animal.animPhase * 0.5f else animal.animPhase, active = isMoving || animal.type == AnimalType.FISH)
+                        val sprite = atlas.getAnimal(animal.type, animal.facingLeft, aWalkFrame, animal.id % 3)
                         if (animal.type == AnimalType.FISH) {
                             val wiggleX = sin(animal.animPhase * 2.1f) * 2.6f * z
                             val bobY = sin(animal.animPhase * 1.1f) * 1.8f * z
@@ -455,7 +581,7 @@ fun WorldCanvas(
                                     dstOffset = IntOffset((sp.x + wiggleX - animalDraw * 0.5f).roundToInt(), (sp.y - animalDraw * 0.55f + bobY).roundToInt()),
                                     dstSize = IntSize(animalDraw, animalDraw),
                                     alpha = 0.86f,
-                                    filterQuality = FilterQuality.High,
+                                    filterQuality = spriteFilter,
                                 )
                             }
                         } else {
@@ -487,7 +613,7 @@ fun WorldCanvas(
                                     image = sprite,
                                     dstOffset = IntOffset((sp.x - animalDraw * 0.5f).roundToInt(), (pivotY - animalDraw * 0.82f).roundToInt()),
                                     dstSize = IntSize(animalDraw, animalDraw),
-                                    filterQuality = FilterQuality.High,
+                                    filterQuality = spriteFilter,
                                 )
                             }
                         }
@@ -495,7 +621,7 @@ fun WorldCanvas(
                 }
 
                 if (bld != null && (isVisible || bld.faction == Faction.PLAYER)) {
-                    val sprite = atlas.getBuilding(bld.type, bld.faction)
+                    val sprite = atlas.getBuilding(bld.type, bld.faction, bld.level, bld.id and 3)
                     val isBeingMoved = bld.id == state.movingBuildingId
                     // Soft elongated directional sun-cast shadow projecting SE beneath completed structures
                     if (bld.isComplete && !isBeingMoved) {
@@ -512,17 +638,57 @@ fun WorldCanvas(
                             size = Size(54f * z * sunStretch, 26f * z),
                         )
                     }
-                    drawImage(
-                        image = sprite,
-                        dstOffset = IntOffset((cx - bldDrawW * 0.5f).roundToInt(), (cy - 52f * z).roundToInt()),
-                        dstSize = IntSize(bldDrawW, bldDrawH),
-                        alpha = when {
-                            isBeingMoved -> 0.38f
-                            bld.isComplete -> 1f
-                            else -> 0.62f
-                        },
-                        filterQuality = FilterQuality.High,
-                    )
+                    // Seamless auto-tiled walls (4-bit bitmask: straight H/V, corners, T-junctions, 4-way, endpoints, tower/gate links)
+                    val isFort = BuildingCatalog.isFortification(bld.type)
+                    val isAutoWall = WallAutoTiler.isStraightWall(bld.type)
+                    val fortAlpha = when {
+                        isBeingMoved -> 0.38f
+                        bld.isComplete -> 1f
+                        else -> 0.62f
+                    }
+                    if (isFort) {
+                        val mask = WallAutoTiler.computeMask(buildingsByCoord, mapSize, x, y, bld.faction)
+                        val links = WallAutoTiler.collectLinks(buildingsByCoord, mapSize, bld)
+                        drawSeamlessWall(
+                            bld = bld,
+                            mask = mask,
+                            links = links,
+                            cx = cx,
+                            cy = cy,
+                            cam = cam,
+                            w = w,
+                            h = h,
+                            z = z,
+                            sampleElevPx = ::sampleElevPx,
+                            alpha = fortAlpha,
+                        )
+                    }
+
+                    // Skip isolated box sprite for straight walls (rendered seamlessly above); draw sprite for towers, keeps, gates & buildings
+                    if (!isAutoWall) {
+                        drawImage(
+                            image = sprite,
+                            dstOffset = IntOffset((cx - bldDrawW * 0.5f).roundToInt(), (cy - 52f * z).roundToInt()),
+                            dstSize = IntSize(bldDrawW, bldDrawH),
+                            alpha = fortAlpha,
+                            filterQuality = spriteFilter,
+                        )
+                    }
+
+                    // Detailed smoothly animated gatehouse doors & rising iron portcullis
+                    if (BuildingCatalog.isGate(bld.type)) {
+                        val gateProg = state.gateAnimProgress[bld.id] ?: if (bld.isOpen) 1f else 0f
+                        drawAnimatedGatehouse(
+                            bld = bld,
+                            openProgress = gateProg,
+                            cx = cx,
+                            cy = cy,
+                            z = z,
+                            tick = tick,
+                            showTorches = showParticles,
+                            alpha = fortAlpha,
+                        )
+                    }
 
                     // Spinning animated windmill sails
                     if (bld.type == BuildingType.WINDMILL && bld.isComplete) {
@@ -654,19 +820,35 @@ fun WorldCanvas(
                     }
                 }
 
-                // Draw units on this tile
+                // Draw units on this tile (ALL NPCs hidden beneath dense FOREST canopy!)
                 val tileUnits = unitsByTile[key]
-                if (tileUnits != null && isVisible) {
+                if (tileUnits != null && isVisible && tile.terrain != TerrainType.FOREST) {
                     val tileBld = buildingsByCoord[key]
                     for (u in tileUnits) {
                         val uScreen = IsometricMath.gridToScreen(u.x, u.y, cam, w, h)
                         val wallElev = if (tileBld != null && CombatSystem.isInfantry(u.type) && tileBld.faction == u.faction) {
                             when {
                                 BuildingCatalog.isWallOrTower(tileBld.type) -> -20f * z
+                                BuildingCatalog.isGate(tileBld.type) -> -18f * z
                                 BuildingCatalog.isStairs(tileBld.type) -> -10f * z
                                 else -> 0f
                             }
                         } else 0f
+                        // Dashed golden patrol line when a selected unit is actively patrolling
+                        if (u.selected && u.order == UnitOrderType.PATROL && u.patrolOrigin != null && u.patrolTarget != null) {
+                            val p1 = IsometricMath.gridToScreen(u.patrolOrigin.x + 0.5f, u.patrolOrigin.y + 0.5f, cam, w, h)
+                            val p2 = IsometricMath.gridToScreen(u.patrolTarget.x + 0.5f, u.patrolTarget.y + 0.5f, cam, w, h)
+                            val o1 = Offset(p1.x, p1.y)
+                            val o2 = Offset(p2.x, p2.y)
+                            drawLine(
+                                color = Color(0xAAF7D55E),
+                                start = o1,
+                                end = o2,
+                                strokeWidth = 2.0f * z,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f * z, 6f * z)),
+                            )
+                            drawCircle(Color(0xFFF7D55E), radius = 3.5f * z, center = o2)
+                        }
                         val isMoving = u.path.isNotEmpty()
                         val isMounted = u.type == UnitType.CAVALRY || u.type == UnitType.HORSE_ARCHER
                         val isWheeled = u.type == UnitType.CATAPULT || u.type == UnitType.BATTERING_RAM ||
@@ -694,7 +876,7 @@ fun WorldCanvas(
                             else -> 1f + sin(tick * 0.08f + u.id * 0.9f) * 0.024f // gentle living idle breathing
                         }
                         val uWalkFrame = walkFrameFor(u.animPhase, active = isMoving || u.workerState == WorkerTaskState.WORKING)
-                        val uSprite = atlas.getUnit(u.type, u.faction, u.facingLeft, uWalkFrame)
+                        val uSprite = atlas.getUnit(u.type, u.faction, u.facingLeft, uWalkFrame, u.id and 3)
                         val uElevPx = if (isWaterTile) 0f else sampleElevPx(u.x, u.y)
                         val drawY = uScreen.y - uElevPx + wallElev
 
@@ -765,7 +947,7 @@ fun WorldCanvas(
                                 image = uSprite,
                                 dstOffset = IntOffset((uScreen.x - unitDrawW * 0.5f).roundToInt(), (drawY - 30f * z).roundToInt()),
                                 dstSize = IntSize(unitDrawW, unitDrawH),
-                                filterQuality = FilterQuality.High,
+                                filterQuality = spriteFilter,
                             )
                         }
 
@@ -952,7 +1134,7 @@ fun WorldCanvas(
                 val lift = 42f * z + sin(animal.animPhase) * 8f * z
                 val wingFlap = 0.88f + 0.12f * cos(animal.animPhase * 2.4f)
                 val bWalkFrame = walkFrameFor(animal.animPhase * 1.35f, active = true)
-                val sprite = atlas.getAnimal(animal.type, animal.facingLeft, bWalkFrame)
+                val sprite = atlas.getAnimal(animal.type, animal.facingLeft, bWalkFrame, animal.id % 3)
                 val bx = sp.x
                 val by = sp.y - animalDraw * 0.7f - lift
 
@@ -969,36 +1151,77 @@ fun WorldCanvas(
                         image = sprite,
                         dstOffset = IntOffset((bx - animalDraw * 0.5f).roundToInt(), by.roundToInt()),
                         dstSize = IntSize(animalDraw, animalDraw),
+                        filterQuality = spriteFilter,
+                    )
+                }
+            }
+        }
+
+        // Build placement ghost preview (exact rotated quad on smooth sloped surface)
+        val previewPos = state.pendingBuildPos?.let { it.x to it.y } ?: hoverTile
+        if (pendingType != null && previewPos != null) {
+            val (hx, hy) = previewPos
+            if (hx in 0 until mapSize && hy in 0 until mapSize) {
+                val pTile = tiles[hy][hx]
+                val pFlat = isWaterTerrain(pTile.terrain)
+                val valid = canPlaceAt(pendingType, hx, hy)
+                val c0 = IsometricMath.gridToScreen(hx.toFloat(), hy.toFloat(), cam, w, h)
+                val c1 = IsometricMath.gridToScreen(hx + 1f, hy.toFloat(), cam, w, h)
+                val c2 = IsometricMath.gridToScreen(hx + 1f, hy + 1f, cam, w, h)
+                val c3 = IsometricMath.gridToScreen(hx.toFloat(), hy + 1f, cam, w, h)
+                val e0 = if (pFlat) 0f else vertexElev[hy][hx] * elevUnit
+                val e1 = if (pFlat) 0f else vertexElev[hy][hx + 1] * elevUnit
+                val e2 = if (pFlat) 0f else vertexElev[hy + 1][hx + 1] * elevUnit
+                val e3 = if (pFlat) 0f else vertexElev[hy + 1][hx] * elevUnit
+                drawQuadOverlay(
+                    c0.x, c0.y - e0, c1.x, c1.y - e1, c2.x, c2.y - e2, c3.x, c3.y - e3,
+                    if (valid) Color(0x775CB85C) else Color(0x77E05245),
+                    if (valid) Color(0xFFF3C653) else Color(0xFFFF6659),
+                    2.5f,
+                )
+                val pElev = if (pFlat) 0f else sampleElevPx(hx + 0.5f, hy + 0.5f)
+                val hp = IsometricMath.gridToScreen(hx + 0.5f, hy + 0.5f, cam, w, h)
+                val hyPx = hp.y - pElev
+                if (WallAutoTiler.isStraightWall(pendingType) || BuildingCatalog.isGate(pendingType)) {
+                    drawWallPlacementPreview(
+                        type = pendingType,
+                        hx = hx,
+                        hy = hy,
+                        valid = valid,
+                        buildingsByCoord = buildingsByCoord,
+                        mapSize = mapSize,
+                        cam = cam,
+                        w = w,
+                        h = h,
+                        z = z,
+                        sampleElevPx = ::sampleElevPx,
+                    )
+                    if (BuildingCatalog.isGate(pendingType)) {
+                        drawAnimatedGatehouse(
+                            bld = BuildingEntity(-1, pendingType, Faction.PLAYER, hx, hy, 100, 100, isOpen = true),
+                            openProgress = 1f,
+                            cx = hp.x,
+                            cy = hyPx,
+                            z = z,
+                            tick = tick,
+                            showTorches = false,
+                            alpha = 0.72f,
+                        )
+                    }
+                } else {
+                    val ghost = atlas.getBuilding(pendingType, Faction.PLAYER)
+                    drawImage(
+                        image = ghost,
+                        dstOffset = IntOffset((hp.x - bldDrawW * 0.5f).roundToInt(), (hyPx - 52f * z).roundToInt()),
+                        dstSize = IntSize(bldDrawW, bldDrawH),
+                        alpha = 0.78f,
                         filterQuality = FilterQuality.High,
                     )
                 }
             }
         }
 
-        // Build placement ghost preview (anchored to pendingBuildPos on smooth sloped surface)
-        val previewPos = state.pendingBuildPos?.let { it.x to it.y } ?: hoverTile
-        if (pendingType != null && previewPos != null) {
-            val (hx, hy) = previewPos
-            if (hx in 0 until mapSize && hy in 0 until mapSize) {
-                val pTile = tiles[hy][hx]
-                val pElev = if (isWaterTerrain(pTile.terrain)) 0f else sampleElevPx(hx + 0.5f, hy + 0.5f)
-                val valid = canPlaceAt(pendingType, hx, hy)
-                val hp = IsometricMath.gridToScreen(hx + 0.5f, hy + 0.5f, cam, w, h)
-                val hyPx = hp.y - pElev
-                drawIsoDiamond(hp.x, hyPx, GameConstants.HALF_TILE_W * z, GameConstants.HALF_TILE_H * z, if (valid) Color(0x775CB85C) else Color(0x77E05245))
-                drawIsoOutline(hp.x, hyPx, GameConstants.HALF_TILE_W * z, GameConstants.HALF_TILE_H * z, if (valid) Color(0xFFF3C653) else Color(0xFFFF6659), 2.5f)
-                val ghost = atlas.getBuilding(pendingType, Faction.PLAYER)
-                drawImage(
-                    image = ghost,
-                    dstOffset = IntOffset((hp.x - bldDrawW * 0.5f).roundToInt(), (hyPx - 52f * z).roundToInt()),
-                    dstSize = IntSize(bldDrawW, bldDrawH),
-                    alpha = 0.78f,
-                    filterQuality = FilterQuality.High,
-                )
-            }
-        }
-
-        // Move-building ghost preview
+        // Move-building ghost preview (exact rotated quad)
         val movingId = state.movingBuildingId
         val movingBld = movingId?.let { buildingsById[it] }
         val movePos = state.pendingMovePos?.let { it.x to it.y } ?: hoverTile
@@ -1006,12 +1229,25 @@ fun WorldCanvas(
             val (hx, hy) = movePos
             if (hx in 0 until mapSize && hy in 0 until mapSize) {
                 val mTile = tiles[hy][hx]
-                val mElev = if (isWaterTerrain(mTile.terrain)) 0f else sampleElevPx(hx + 0.5f, hy + 0.5f)
+                val mFlat = isWaterTerrain(mTile.terrain)
                 val valid = canMoveAt(movingId, hx, hy)
+                val c0 = IsometricMath.gridToScreen(hx.toFloat(), hy.toFloat(), cam, w, h)
+                val c1 = IsometricMath.gridToScreen(hx + 1f, hy.toFloat(), cam, w, h)
+                val c2 = IsometricMath.gridToScreen(hx + 1f, hy + 1f, cam, w, h)
+                val c3 = IsometricMath.gridToScreen(hx.toFloat(), hy + 1f, cam, w, h)
+                val e0 = if (mFlat) 0f else vertexElev[hy][hx] * elevUnit
+                val e1 = if (mFlat) 0f else vertexElev[hy][hx + 1] * elevUnit
+                val e2 = if (mFlat) 0f else vertexElev[hy + 1][hx + 1] * elevUnit
+                val e3 = if (mFlat) 0f else vertexElev[hy + 1][hx] * elevUnit
+                drawQuadOverlay(
+                    c0.x, c0.y - e0, c1.x, c1.y - e1, c2.x, c2.y - e2, c3.x, c3.y - e3,
+                    if (valid) Color(0x775CB85C) else Color(0x77E05245),
+                    if (valid) Color(0xFFF3C653) else Color(0xFFFF6659),
+                    2.5f,
+                )
+                val mElev = if (mFlat) 0f else sampleElevPx(hx + 0.5f, hy + 0.5f)
                 val hp = IsometricMath.gridToScreen(hx + 0.5f, hy + 0.5f, cam, w, h)
                 val hyPx = hp.y - mElev
-                drawIsoDiamond(hp.x, hyPx, GameConstants.HALF_TILE_W * z, GameConstants.HALF_TILE_H * z, if (valid) Color(0x775CB85C) else Color(0x77E05245))
-                drawIsoOutline(hp.x, hyPx, GameConstants.HALF_TILE_W * z, GameConstants.HALF_TILE_H * z, if (valid) Color(0xFFF3C653) else Color(0xFFFF6659), 2.5f)
                 val ghost = atlas.getBuilding(movingBld.type, Faction.PLAYER)
                 drawImage(
                     image = ghost,
@@ -1232,6 +1468,17 @@ fun WorldCanvas(
                 drawRect(Color(0xFFE07A2F).copy(alpha = 0.09f))
             }
         }
+
+        // Biome-aware subtle dynamic weather (rain + wet sheen + ripples, valley mist, desert dust, highland snow)
+        EnvironmentWeatherRenderer.drawWeather(
+            scope = this,
+            map = state.selectedMap,
+            dayNumber = state.stats.dayNumber,
+            timeOfDay = t,
+            tick = (tick % 100_000L).toFloat() * 0.06f,
+            zoom = z,
+            showParticles = showParticles,
+        )
 
         // Subtle cinematic radial vignette framing the sunlit kingdom
         drawRect(

@@ -16,6 +16,7 @@ data class SavedBuildingDto(
     val maxHp: Int,
     val level: Int,
     val buildProgress: Float,
+    val isOpen: Boolean = true,
 )
 
 data class SavedUnitDto(
@@ -62,4 +63,5 @@ data class KingdomSaveDto(
     val buildings: List<SavedBuildingDto>,
     val units: List<SavedUnitDto>,
     val exploredCoords: List<Int>,
+    val felledStumps: List<Int> = emptyList(),
 )

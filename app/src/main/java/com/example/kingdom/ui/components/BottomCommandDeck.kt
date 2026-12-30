@@ -28,12 +28,19 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.RotateLeft
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +49,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +77,9 @@ import com.example.kingdom.core.BuildingCategory
 import com.example.kingdom.core.BuildingType
 import com.example.kingdom.core.Faction
 import com.example.kingdom.core.FogState
+import com.example.kingdom.core.FormationType
 import com.example.kingdom.core.GameConstants
+import com.example.kingdom.core.TacticalOrderMode
 import com.example.kingdom.core.TerrainType
 import com.example.kingdom.core.UnitType
 import com.example.kingdom.military.UnitCatalog
@@ -118,6 +129,7 @@ fun StrongholdBottomDock(
     onCenterKeep: () -> Unit,
     onCancelBuild: () -> Unit,
     onToggleMoveMode: () -> Unit,
+    onToggleRotateBar: () -> Unit = {},
     onToggleDemolishMode: () -> Unit,
     onTapMinimap: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -314,7 +326,7 @@ fun StrongholdBottomDock(
 
                     DockDivider()
 
-                    // Move Building & Demolish Building tool icons
+                    // Move Building, Rotate 360° Camera & Demolish Building tool icons
                     val moveActive = state.isMoveMode || state.movingBuildingId != null
                     IconTabButton(
                         desc = "جابه‌جایی ساختمان",
@@ -322,6 +334,14 @@ fun StrongholdBottomDock(
                         tag = "dock_move_building_button",
                         onClick = onToggleMoveMode,
                     ) { tint -> Icon(Icons.Filled.OpenWith, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) }
+
+                    val rotateActive = state.isRotateBarOpen || state.camera.rotationDeg != 0f
+                    IconTabButton(
+                        desc = "چرخش ۳۶۰ درجه دوربین",
+                        selected = rotateActive,
+                        tag = "dock_rotate_camera_button",
+                        onClick = onToggleRotateBar,
+                    ) { tint -> Icon(Icons.Filled.RotateRight, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)) }
 
                     if (state.isDemolishMode) {
                         Surface(
@@ -533,6 +553,7 @@ fun BuildingInfoCard(
     onUpgrade: () -> Unit,
     onMove: () -> Unit,
     onDemolish: () -> Unit,
+    onToggleGate: (Int) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -629,6 +650,30 @@ fun BuildingInfoCard(
             }
 
             if (b.faction == Faction.PLAYER && b.isComplete) {
+                if (BuildingCatalog.isGate(b.type)) {
+                    Button(
+                        onClick = { onToggleGate(b.id) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (b.isOpen) CrimsonBanner else HealthyGreen,
+                            contentColor = if (b.isOpen) ParchmentCream else ObsidianWood,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("toggle_gate_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (b.isOpen) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            contentDescription = if (b.isOpen) "بستن دروازه" else "باز کردن دروازه",
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (b.isOpen) "بستن دروازه (باز است)" else "باز کردن دروازه (بسته است)",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (spec.canUpgrade && b.level < spec.maxLevel) {
                         val ug = BuildingCatalog.upgradeCostGold(b.type, b.level)
@@ -664,6 +709,234 @@ fun BuildingInfoCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun TacticalCommandBar(
+    selectedCount: Int,
+    selectedFormation: FormationType,
+    commandMode: TacticalOrderMode,
+    onAttack: () -> Unit,
+    onRetreat: () -> Unit,
+    onPatrol: () -> Unit,
+    onSelectFormation: (FormationType) -> Unit,
+    onDeselect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .widthIn(max = 560.dp)
+            .testTag("tactical_command_bar"),
+        shape = RoundedCornerShape(12.dp),
+        color = WalnutSurface.copy(alpha = 0.96f),
+        border = BorderStroke(1.5.dp, BrightGold),
+        tonalElevation = 10.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = RoyalGold.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.7f)),
+                ) {
+                    Text(
+                        text = "$selectedCount سرباز",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BrightGold,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+
+                Button(
+                    onClick = onAttack,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (commandMode == TacticalOrderMode.ATTACK) BrightGold else CrimsonBanner,
+                        contentColor = if (commandMode == TacticalOrderMode.ATTACK) ObsidianWood else ParchmentCream,
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("tactical_attack_button"),
+                ) {
+                    Icon(Icons.Filled.GpsFixed, contentDescription = "حمله", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("حمله", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+
+                Button(
+                    onClick = onRetreat,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF3A5F80),
+                        contentColor = ParchmentCream,
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("tactical_retreat_button"),
+                ) {
+                    Icon(Icons.Filled.Shield, contentDescription = "عقب‌نشینی", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("عقب‌نشینی", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+
+                Button(
+                    onClick = onPatrol,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (commandMode == TacticalOrderMode.PATROL) BrightGold else Color(0xFF476B3C),
+                        contentColor = if (commandMode == TacticalOrderMode.PATROL) ObsidianWood else ParchmentCream,
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("tactical_patrol_button"),
+                ) {
+                    Icon(Icons.Filled.Route, contentDescription = "گشت‌زنی", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("گشت‌زنی", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onDeselect,
+                    border = BorderStroke(1.dp, AlertRed),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("tactical_deselect_button"),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب", modifier = Modifier.size(16.dp))
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "آرایش:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ParchmentMuted,
+                    fontWeight = FontWeight.Bold,
+                )
+                for (fmt in FormationType.entries) {
+                    val active = fmt == selectedFormation
+                    Surface(
+                        onClick = { onSelectFormation(fmt) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (active) RoyalGold else ObsidianWood.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, if (active) BrightGold else StoneBorder),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("formation_${fmt.name.lowercase()}"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        ) {
+                            Text(
+                                text = fmt.titleFa,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) ObsidianWood else ParchmentCream,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CameraRotateBar(
+    rotationDeg: Float,
+    onSetRotation: (Float) -> Unit,
+    onRotateBy: (Float) -> Unit,
+    onReset: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val angleInt = ((rotationDeg % 360f + 360f) % 360f).toInt()
+    Surface(
+        modifier = modifier
+            .widthIn(min = 270.dp, max = 440.dp)
+            .testTag("camera_rotate_bar"),
+        shape = RoundedCornerShape(12.dp),
+        color = WalnutSurface.copy(alpha = 0.96f),
+        border = BorderStroke(1.5.dp, BrightGold),
+        tonalElevation = 10.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Filled.RotateRight, contentDescription = "زاویه دید", tint = BrightGold, modifier = Modifier.size(20.dp))
+                Text(
+                    text = "چرخش دید: $angleInt°",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = BrightGold,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { onRotateBy(-90f) },
+                    modifier = Modifier.testTag("rotate_left_90_button"),
+                ) {
+                    Icon(Icons.Filled.RotateLeft, contentDescription = "چرخش ۹۰ درجه چپ", tint = ParchmentCream)
+                }
+                IconButton(
+                    onClick = { onRotateBy(90f) },
+                    modifier = Modifier.testTag("rotate_right_90_button"),
+                ) {
+                    Icon(Icons.Filled.RotateRight, contentDescription = "چرخش ۹۰ درجه راست", tint = ParchmentCream)
+                }
+                OutlinedButton(
+                    onClick = onReset,
+                    border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BrightGold),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("rotate_reset_button"),
+                ) {
+                    Text("۰°", fontWeight = FontWeight.Bold)
+                }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("rotate_close_button"),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "بستن چرخش", tint = ParchmentMuted)
+                }
+            }
+            Slider(
+                value = rotationDeg.coerceIn(0f, 360f),
+                onValueChange = onSetRotation,
+                valueRange = 0f..360f,
+                colors = SliderDefaults.colors(
+                    thumbColor = BrightGold,
+                    activeTrackColor = RoyalGold,
+                    inactiveTrackColor = ObsidianWood,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rotate_slider"),
+            )
         }
     }
 }

@@ -145,7 +145,25 @@ class KingdomAudio(private val context: Context? = null) {
         syncMusicPlayback()
     }
 
+    @Volatile private var appInForeground: Boolean = true
+
     fun startMusic() = syncMusicPlayback()
+
+    fun pauseAll() {
+        appInForeground = false
+        runCatching {
+            if (musicPlayer?.isPlaying == true) musicPlayer?.pause()
+        }
+        runCatching {
+            if (ambiencePlayer?.isPlaying == true) ambiencePlayer?.pause()
+        }
+    }
+
+    fun resumeAll() {
+        appInForeground = true
+        syncMusicPlayback()
+        syncAmbiencePlayback()
+    }
 
     fun stopMusic() {
         releaseMusicPlayer()
@@ -170,7 +188,7 @@ class KingdomAudio(private val context: Context? = null) {
 
     private fun syncMusicPlayback() {
         val ctx = appContext ?: return
-        if (!musicEnabled || musicVolume <= 0.01f) {
+        if (!appInForeground || !musicEnabled || musicVolume <= 0.01f) {
             runCatching {
                 if (musicPlayer?.isPlaying == true) musicPlayer?.pause()
             }
@@ -197,7 +215,7 @@ class KingdomAudio(private val context: Context? = null) {
 
     private fun syncAmbiencePlayback() {
         val ctx = appContext ?: return
-        if (!ambienceActive || !sfxEnabled || sfxVolume <= 0.01f) {
+        if (!appInForeground || !ambienceActive || !sfxEnabled || sfxVolume <= 0.01f) {
             runCatching {
                 if (ambiencePlayer?.isPlaying == true) ambiencePlayer?.pause()
             }

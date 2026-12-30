@@ -14,8 +14,10 @@ import com.example.kingdom.core.BuildingCategory
 import com.example.kingdom.core.BuildingEntity
 import com.example.kingdom.core.BuildingType
 import com.example.kingdom.core.Faction
+import com.example.kingdom.core.FallingTreeAnim
 import com.example.kingdom.core.FloatingText
 import com.example.kingdom.core.FogState
+import com.example.kingdom.core.FormationType
 import com.example.kingdom.core.GameConstants
 import com.example.kingdom.core.GameMode
 import com.example.kingdom.core.GamePath
@@ -33,6 +35,7 @@ import com.example.kingdom.core.ResourceStock
 import com.example.kingdom.core.ResourceType
 import com.example.kingdom.core.StoryCampaign
 import com.example.kingdom.core.StoryPanel
+import com.example.kingdom.core.TacticalOrderMode
 import com.example.kingdom.core.TaxLevel
 import com.example.kingdom.core.TechItem
 import com.example.kingdom.core.TerrainType
@@ -98,6 +101,9 @@ data class GameUiState(
     val animals: List<AnimalEntity> = emptyList(),
     val projectiles: List<ProjectileEntity> = emptyList(),
     val floatingTexts: List<FloatingText> = emptyList(),
+    val fallingTrees: List<FallingTreeAnim> = emptyList(),
+    val felledStumps: Set<Int> = emptySet(),
+    val gateAnimProgress: Map<Int, Float> = emptyMap(),
     val resources: ResourceStock = ResourceStock(),
     val storageCap: Int = 500,
     val stats: WorldStats = WorldStats(),
@@ -105,12 +111,15 @@ data class GameUiState(
     val pendingBuildType: BuildingType? = null,
     val pendingBuildPos: GridPoint? = null,
     val isMoveMode: Boolean = false,
+    val isRotateBarOpen: Boolean = false,
     val movingBuildingId: Int? = null,
     val pendingMovePos: GridPoint? = null,
     val isDemolishMode: Boolean = false,
     val selectedBuildCategory: BuildingCategory = BuildingCategory.INDUSTRY,
     val selectedBuildingId: Int? = null,
     val selectedUnitIds: Set<Int> = emptySet(),
+    val selectedFormation: FormationType = FormationType.LINE,
+    val tacticalCommandMode: TacticalOrderMode = TacticalOrderMode.NONE,
     val events: List<KingdomEvent> = emptyList(),
     val techs: List<TechItem> = ProgressionSystem.initialTechs(),
     val quests: List<QuestItem> = ProgressionSystem.initialQuests(),
@@ -179,6 +188,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var waveIndex = 0
     private var nextWaveTimer = 95f
     private var bannerTimer = 0f
+    private var ecoRegrowthTimer = 0f
+    private var wildlifeRegrowthTimer = 0f
+    private val recentlyFelledForests = mutableMapOf<Long, Float>()
+    private val felledForestSeeds = mutableListOf<GridPoint>()
 
     init {
         audio.setMusicTheme(MusicTheme.ROYAL_COURT, playWorldAmbience = false)
@@ -187,6 +200,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 audio.updateSettings(s.soundEnabled, s.sfxVolume, s.musicEnabled, s.musicVolume)
             }
         }
+    }
+
+    fun onAppBackground() {
+        audio.pauseAll()
+    }
+
+    fun onAppForeground() {
+        audio.resumeAll()
+    }
+
+    fun stopAllAudio() {
+        audio.stopMusic()
     }
 
     override fun onCleared() {
@@ -650,16 +675,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun panCamera(dxPx: Float, dyPx: Float) {
         val sens = settings.value.cameraPanSensitivity
-        val maxWx = GameConstants.MAP_SIZE * GameConstants.HALF_TILE_W
-        val maxWy = GameConstants.MAP_SIZE * GameConstants.TILE_HEIGHT
         _uiState.update { state ->
-            val cam = state.camera
-            state.copy(
-                camera = cam.copy(
-                    offsetX = (cam.offsetX - (dxPx * sens) / cam.zoom).coerceIn(-maxWx, maxWx),
-                    offsetY = (cam.offsetY - (dyPx * sens) / cam.zoom).coerceIn(0f, maxWy),
-                )
-            )
+            state.copy(camera = IsometricMath.panCamera(state.camera, dxPx, dyPx, sens))
         }
     }
 
@@ -669,8 +686,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun rotateCameraBy(deltaDeg: Float) {
+        if (deltaDeg == 0f) return
+        _uiState.update { state ->
+            state.copy(camera = IsometricMath.rotateCamera(state.camera, deltaDeg))
+        }
+    }
+
+    fun setCameraRotation(deg: Float) {
+        _uiState.update { state ->
+            state.copy(camera = IsometricMath.setRotation(state.camera, deg))
+        }
+    }
+
+    fun resetCameraRotation() {
+        audio.play(SoundEffect.CLICK)
+        _uiState.update { state ->
+            state.copy(camera = IsometricMath.setRotation(state.camera, 0f))
+        }
+    }
+
+    fun toggleRotateBar() {
+        audio.play(SoundEffect.CLICK)
+        _uiState.update { state -> state.copy(isRotateBarOpen = !state.isRotateBarOpen) }
+    }
+
     fun centerOnTile(gx: Int, gy: Int) {
-        _uiState.update { state -> state.copy(camera = IsometricMath.centerCameraOn(gx + 0.5f, gy + 0.5f, state.camera.zoom)) }
+        _uiState.update { state ->
+            state.copy(camera = IsometricMath.centerCameraOn(gx + 0.5f, gy + 0.5f, state.camera.zoom, state.camera.rotationDeg))
+        }
     }
 
     fun centerOnPlayerKeep() {
@@ -726,8 +770,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val clickedPlayerUnit = state.units.firstOrNull {
                 it.faction == Faction.PLAYER && it.type.isCombat && hypot(it.x - (gx + 0.5f), it.y - (gy + 0.5f)) < 0.9f
             }
-            if (clickedEnemyUnit != null) { issueAttackUnitOrder(clickedEnemyUnit.id); return }
-            if (clickedEnemyBuilding != null) { issueAttackBuildingOrder(clickedEnemyBuilding.id); return }
+            if (state.tacticalCommandMode == TacticalOrderMode.PATROL) {
+                issuePatrolOrder(gx, gy)
+                return
+            }
+            if (clickedEnemyUnit != null) {
+                _uiState.update { it.copy(tacticalCommandMode = TacticalOrderMode.NONE) }
+                issueAttackUnitOrder(clickedEnemyUnit.id)
+                return
+            }
+            if (clickedEnemyBuilding != null) {
+                _uiState.update { it.copy(tacticalCommandMode = TacticalOrderMode.NONE) }
+                issueAttackBuildingOrder(clickedEnemyBuilding.id)
+                return
+            }
+            if (state.tacticalCommandMode == TacticalOrderMode.ATTACK) {
+                _uiState.update { it.copy(tacticalCommandMode = TacticalOrderMode.NONE) }
+                issueMoveOrder(gx, gy, isAttackMove = true)
+                return
+            }
             if (clickedPlayerUnit != null && clickedPlayerUnit.id !in state.selectedUnitIds) {
                 selectUnits(setOf(clickedPlayerUnit.id))
                 return
@@ -743,6 +804,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val building = state.buildings.firstOrNull { it.x == gx && it.y == gy }
         if (building != null) {
+            if (building.faction == Faction.PLAYER && BuildingCatalog.isGate(building.type) && building.isComplete) {
+                toggleGateById(building.id)
+                _uiState.update { it.copy(selectedBuildingId = building.id, selectedUnitIds = emptySet(), activePanel = ActivePanel.INFO) }
+                return
+            }
             audio.play(SoundEffect.CLICK)
             val targetPanel = if (building.faction == Faction.PLAYER) {
                 when {
@@ -759,7 +825,49 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        _uiState.update { it.copy(selectedBuildingId = null, selectedUnitIds = emptySet()) }
+        _uiState.update { it.copy(selectedBuildingId = null, selectedUnitIds = emptySet(), tacticalCommandMode = TacticalOrderMode.NONE) }
+    }
+
+    fun toggleGateById(gateId: Int) {
+        val state = _uiState.value
+        val gate = state.buildings.firstOrNull { it.id == gateId && BuildingCatalog.isGate(it.type) } ?: return
+        val nextOpen = !gate.isOpen
+        audio.play(SoundEffect.GATE)
+        _uiState.update { cur ->
+            val nextBuildings = cur.buildings.map { if (it.id == gateId) it.copy(isOpen = nextOpen) else it }
+            // Anti-trap safety: when closing a gate, nudge any unit standing inside the gate tile to a free walkable neighbor
+            val nextUnits = if (!nextOpen) {
+                cur.units.map { u ->
+                    if (u.x.toInt() == gate.x && u.y.toInt() == gate.y) {
+                        val safe = findFreeAdjacentTile(gate.x, gate.y, cur.tiles, nextBuildings, exclude = setOf(GridPoint(gate.x, gate.y)))
+                        val destGoal = u.path.lastOrNull()
+                        val rerouted = if (destGoal != null && destGoal != GridPoint(gate.x, gate.y)) {
+                            Pathfinder.findPath(safe, destGoal, cur.tiles, nextBuildings, u.faction, maxExpansions = 250)
+                        } else emptyList()
+                        u.copy(x = safe.x + 0.5f, y = safe.y + 0.5f, path = rerouted)
+                    } else u
+                }
+            } else cur.units
+
+            val nextProgress = cur.gateAnimProgress.toMutableMap().apply {
+                putIfAbsent(gateId, if (gate.isOpen) 1f else 0f)
+            }
+            cur.copy(
+                buildings = nextBuildings,
+                units = nextUnits,
+                gateAnimProgress = nextProgress,
+                floatingTexts = cur.floatingTexts + FloatingText(
+                    nextId(),
+                    if (nextOpen) "دروازه باز شد" else "دروازه بسته شد",
+                    gate.x + 0.5f,
+                    gate.y + 0.2f,
+                    1.3f,
+                    1.3f,
+                    nextOpen,
+                ),
+            )
+        }
+        showBanner(if (nextOpen) "دروازه شهر باز شد (عبور و مرور آزاد)." else "دروازه شهر بسته شد (مسیر مسدود).")
     }
 
     fun selectAllCombatUnits() {
@@ -773,9 +881,79 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun deselectAllUnits() {
         audio.play(SoundEffect.CLICK)
         _uiState.update { cur ->
-            cur.copy(selectedUnitIds = emptySet(), units = cur.units.map { if (it.selected) it.copy(selected = false) else it })
+            cur.copy(
+                selectedUnitIds = emptySet(),
+                tacticalCommandMode = TacticalOrderMode.NONE,
+                units = cur.units.map { if (it.selected) it.copy(selected = false) else it },
+            )
         }
         showBanner("انتخاب همه نیروها لغو شد.")
+    }
+
+    fun setFormation(formation: FormationType) {
+        audio.play(SoundEffect.MARCH)
+        _uiState.update { it.copy(selectedFormation = formation) }
+        val state = _uiState.value
+        val selectedUnits = state.units.filter { it.id in state.selectedUnitIds }
+        if (selectedUnits.isNotEmpty()) {
+            val avgX = selectedUnits.map { it.x }.average().toInt().coerceIn(2, GameConstants.MAP_SIZE - 3)
+            val avgY = selectedUnits.map { it.y }.average().toInt().coerceIn(2, GameConstants.MAP_SIZE - 3)
+            issueMoveOrder(avgX, avgY, formationOverride = formation)
+            showBanner("آرایش نظامی «${formation.titleFa}» اجرا شد.")
+        }
+    }
+
+    fun setTacticalCommandMode(mode: TacticalOrderMode) {
+        audio.play(SoundEffect.CLICK)
+        _uiState.update { it.copy(tacticalCommandMode = if (it.tacticalCommandMode == mode) TacticalOrderMode.NONE else mode) }
+    }
+
+    fun commandAttackNearestEnemy() {
+        val state = _uiState.value
+        if (state.selectedUnitIds.isEmpty()) return
+        val selectedUnits = state.units.filter { it.id in state.selectedUnitIds }
+        if (selectedUnits.isEmpty()) return
+        val avgX = selectedUnits.map { it.x }.average().toFloat()
+        val avgY = selectedUnits.map { it.y }.average().toFloat()
+        val nearestEnemy = state.units
+            .filter { it.faction == Faction.ENEMY }
+            .minByOrNull { hypot(it.x - avgX, it.y - avgY) }
+        if (nearestEnemy != null) {
+            _uiState.update { it.copy(tacticalCommandMode = TacticalOrderMode.NONE) }
+            issueAttackUnitOrder(nearestEnemy.id)
+            return
+        }
+        val nearestEnemyBld = state.buildings
+            .filter { it.faction == Faction.ENEMY }
+            .minByOrNull { hypot((it.x + 0.5f) - avgX, (it.y + 0.5f) - avgY) }
+        if (nearestEnemyBld != null) {
+            _uiState.update { it.copy(tacticalCommandMode = TacticalOrderMode.NONE) }
+            issueAttackBuildingOrder(nearestEnemyBld.id)
+            return
+        }
+        setTacticalCommandMode(TacticalOrderMode.ATTACK)
+        showBanner("نقطه حمله را روی نقشه لمس کنید.")
+    }
+
+    fun commandRetreatSelectedUnits() {
+        val state = _uiState.value
+        if (state.selectedUnitIds.isEmpty()) return
+        val keep = state.buildings.firstOrNull { it.faction == Faction.PLAYER && BuildingCatalog.isKeep(it.type) }
+            ?: return
+        audio.play(SoundEffect.HORN)
+        _uiState.update { it.copy(tacticalCommandMode = TacticalOrderMode.NONE) }
+        issueMoveOrder((keep.x + 1).coerceIn(2, GameConstants.MAP_SIZE - 3), (keep.y + 2).coerceIn(2, GameConstants.MAP_SIZE - 3))
+        showBanner("فرمان عقب‌نشینی نیروها به سمت دژ اصلی صادر شد.")
+    }
+
+    fun commandPatrolToggle() {
+        val next = if (_uiState.value.tacticalCommandMode == TacticalOrderMode.PATROL) TacticalOrderMode.NONE else TacticalOrderMode.PATROL
+        audio.play(SoundEffect.CLICK)
+        _uiState.update { it.copy(tacticalCommandMode = next) }
+        showBanner(
+            if (next == TacticalOrderMode.PATROL) "حالت گشت‌زنی: مقصد دوم را روی نقشه لمس کنید."
+            else "حالت گشت‌زنی لغو شد."
+        )
     }
 
     fun recruitUnit(type: UnitType) {
@@ -1375,15 +1553,38 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var newBuilding = makeBuilding(type, Faction.PLAYER, gx, gy, 0.1f)
         _uiState.update { cur ->
             var nextUnits = cur.units
-            // Automatically dispatch an ox cart (for QUARRY) or idle worker right away for job buildings
+            // Automatically dispatch BOTH a miner worker AND an ox cart for QUARRY, or idle worker for other job buildings
             if (type == BuildingType.QUARRY) {
                 val spawnPos = findFreeAdjacentTile(gx, gy, cur.tiles, cur.buildings + newBuilding)
                 val oxCart = makeUnit(UnitType.OX_CART, Faction.PLAYER, spawnPos.x.toFloat(), spawnPos.y.toFloat()).copy(
                     assignedBuildingId = newBuilding.id,
                     workerState = WorkerTaskState.WALK_TO_JOB,
                 )
-                newBuilding = newBuilding.copy(assignedWorkerId = oxCart.id)
                 nextUnits = nextUnits + oxCart
+                val idleWorkerIdx = nextUnits.indexOfFirst {
+                    it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
+                }
+                if (idleWorkerIdx >= 0) {
+                    val worker = nextUnits[idleWorkerIdx]
+                    val targetTile = resolveWorkSite(newBuilding, cur.tiles)
+                    val path = Pathfinder.findPath(
+                        GridPoint(worker.x.toInt(), worker.y.toInt()),
+                        targetTile,
+                        cur.tiles,
+                        cur.buildings + newBuilding,
+                        Faction.PLAYER,
+                        maxExpansions = 500,
+                    )
+                    newBuilding = newBuilding.copy(assignedWorkerId = worker.id)
+                    nextUnits = nextUnits.toMutableList().also {
+                        it[idleWorkerIdx] = worker.copy(
+                            assignedBuildingId = newBuilding.id,
+                            workerState = WorkerTaskState.WALK_TO_JOB,
+                            path = path,
+                            order = UnitOrderType.MOVE,
+                        )
+                    }
+                }
             } else if (spec.workersRequired > 0) {
                 val idleWorkerIdx = nextUnits.indexOfFirst {
                     it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
@@ -1459,7 +1660,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (type == BuildingType.QUARRY) {
-            showBanner("«معدن سنگ» ساخته شد و ارابه گاو سنگ برای حمل سنگ اعزام گردید.")
+            showBanner(
+                if (newBuilding.assignedWorkerId != null) {
+                    "«معدن سنگ» ساخته شد؛ کارگر استخراج و ارابه حمل سنگ اعزام شدند."
+                } else {
+                    "«معدن سنگ» ساخته شد؛ ارابه حمل سنگ اعزام شد (منتظر کارگر آزاد)."
+                }
+            )
         } else if (type == BuildingType.HOUSE) {
             showBanner("«خانه رعیت» ساخته شد و ۲ کارگر آماده به کار اضافه شدند.")
         } else if (spec.workersRequired > 0) {
@@ -1483,19 +1690,54 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun issueMoveOrder(gx: Int, gy: Int) {
+    private fun formationOffsets(count: Int, formation: FormationType): List<GridPoint> {
+        if (count <= 1) return listOf(GridPoint(0, 0))
+        return when (formation) {
+            FormationType.LINE -> List(count) { i -> GridPoint(i - (count - 1) / 2, 0) }
+            FormationType.SQUARE -> {
+                val cols = kotlin.math.ceil(kotlin.math.sqrt(count.toDouble())).toInt().coerceAtLeast(2)
+                val half = cols / 2
+                List(count) { i -> GridPoint((i % cols) - half, (i / cols) - half) }
+            }
+            FormationType.WEDGE -> {
+                val pts = mutableListOf<GridPoint>()
+                var row = 0
+                while (pts.size < count) {
+                    val width = row * 2 + 1
+                    for (c in 0 until width) {
+                        if (pts.size < count) pts.add(GridPoint(c - row, row))
+                    }
+                    row++
+                }
+                pts
+            }
+            FormationType.COLUMN -> List(count) { i -> GridPoint(i % 2, (i / 2) - (count / 4)) }
+        }
+    }
+
+    private fun issueMoveOrder(
+        gx: Int,
+        gy: Int,
+        formationOverride: FormationType? = null,
+        isAttackMove: Boolean = false,
+    ) {
         val state = _uiState.value
         val selected = state.selectedUnitIds
         if (selected.isEmpty()) return
-        audio.play(SoundEffect.CLICK)
+        val formation = formationOverride ?: state.selectedFormation
+        val orderedIds = state.units.filter { it.id in selected }.map { it.id }
+        val offsets = formationOffsets(orderedIds.size, formation)
+        val slotMap = orderedIds.indices.associate { orderedIds[it] to offsets[it] }
+        audio.play(if (isAttackMove) SoundEffect.HORN else SoundEffect.MARCH)
         val maxC = GameConstants.MAP_SIZE - 2
-        val updated = state.units.mapIndexed { idx, u ->
-            if (u.id in selected) {
-                val offset = GridPoint((gx + (idx % 3) - 1).coerceIn(2, maxC), (gy + ((idx / 3) % 3) - 1).coerceIn(2, maxC))
+        val updated = state.units.map { u ->
+            val off = slotMap[u.id]
+            if (off != null) {
+                val dest = GridPoint((gx + off.x).coerceIn(2, maxC), (gy + off.y).coerceIn(2, maxC))
                 u.copy(
                     path = Pathfinder.findPath(
                         GridPoint(u.x.toInt(), u.y.toInt()),
-                        offset,
+                        dest,
                         state.tiles,
                         state.buildings,
                         u.faction,
@@ -1504,10 +1746,55 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     order = UnitOrderType.MOVE,
                     targetUnitId = null,
                     targetBuildingId = null,
+                    patrolOrigin = null,
+                    patrolTarget = null,
                 )
             } else u
         }
         _uiState.update { it.copy(units = updated) }
+        if (isAttackMove) showBanner("نیروها با آرایش «${formation.titleFa}» به سمت هدف حمله کردند.")
+    }
+
+    private fun issuePatrolOrder(gx: Int, gy: Int) {
+        val state = _uiState.value
+        val selected = state.selectedUnitIds
+        if (selected.isEmpty()) return
+        val selectedUnits = state.units.filter { it.id in selected }
+        if (selectedUnits.isEmpty()) return
+        val origin = GridPoint(
+            selectedUnits.map { it.x }.average().toInt().coerceIn(2, GameConstants.MAP_SIZE - 2),
+            selectedUnits.map { it.y }.average().toInt().coerceIn(2, GameConstants.MAP_SIZE - 2),
+        )
+        val formation = state.selectedFormation
+        val orderedIds = selectedUnits.map { it.id }
+        val offsets = formationOffsets(orderedIds.size, formation)
+        val slotMap = orderedIds.indices.associate { orderedIds[it] to offsets[it] }
+        audio.play(SoundEffect.MARCH)
+        val maxC = GameConstants.MAP_SIZE - 2
+        val updated = state.units.map { u ->
+            val off = slotMap[u.id]
+            if (off != null) {
+                val dest = GridPoint((gx + off.x).coerceIn(2, maxC), (gy + off.y).coerceIn(2, maxC))
+                val origPt = GridPoint((origin.x + off.x).coerceIn(2, maxC), (origin.y + off.y).coerceIn(2, maxC))
+                u.copy(
+                    path = Pathfinder.findPath(
+                        GridPoint(u.x.toInt(), u.y.toInt()),
+                        dest,
+                        state.tiles,
+                        state.buildings,
+                        u.faction,
+                        allowWallClimb = CombatSystem.isInfantry(u.type),
+                    ),
+                    order = UnitOrderType.PATROL,
+                    targetUnitId = null,
+                    targetBuildingId = null,
+                    patrolOrigin = origPt,
+                    patrolTarget = dest,
+                )
+            } else u
+        }
+        _uiState.update { it.copy(units = updated, tacticalCommandMode = TacticalOrderMode.NONE) }
+        showBanner("دستور گشت‌زنی با آرایش «${formation.titleFa}» صادر شد.")
     }
 
     private fun issueAttackUnitOrder(targetId: Int) {
@@ -1603,6 +1890,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val nl = ft.life - dt
             if (nl <= 0f) null else ft.copy(life = nl, y = ft.y - dt * 0.45f)
         }.toMutableList()
+        val nextStumps = cur.felledStumps.toMutableSet()
+        val nextFallingTrees = mutableListOf<FallingTreeAnim>()
+        for (ft in cur.fallingTrees) {
+            val np = ft.progress + dt / 1.4f
+            if (np >= 1f) {
+                nextStumps.add(ft.y * GameConstants.MAP_SIZE + ft.x)
+            } else {
+                nextFallingTrees.add(ft.copy(progress = np))
+            }
+        }
 
         // Progress construction & arm 5-second NPC timer for completed HOUSEs
         val spawnedNpcUnits = mutableListOf<UnitEntity>()
@@ -1649,46 +1946,47 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         units = combat.units
         buildings = combat.buildings
 
-        // Clear dead worker references & auto-dispatch idle workers (or ox carts for QUARRY) to unstaffed job buildings
+        // Clear dead worker references & ensure QUARRY has BOTH a working miner AND a stone-hauling ox cart
         val aliveIds = units.filter { it.faction == Faction.PLAYER }.map { it.id }.toSet()
         buildings = buildings.map { b ->
             if (b.assignedWorkerId != null && b.assignedWorkerId !in aliveIds) b.copy(assignedWorkerId = null) else b
         }
         val mutableUnits = units.toMutableList()
         buildings = buildings.map { b ->
-            if (b.faction == Faction.PLAYER && BuildingCatalog.of(b.type).workersRequired > 0 && b.assignedWorkerId == null) {
-                if (b.type == BuildingType.QUARRY) {
+            if (b.faction == Faction.PLAYER && b.type == BuildingType.QUARRY) {
+                val hasCart = mutableUnits.any { it.faction == Faction.PLAYER && it.type == UnitType.OX_CART && it.assignedBuildingId == b.id }
+                if (!hasCart) {
                     val spawnPos = findFreeAdjacentTile(b.x, b.y, cur.tiles, buildings)
                     val oxCart = makeUnit(UnitType.OX_CART, Faction.PLAYER, spawnPos.x.toFloat(), spawnPos.y.toFloat()).copy(
                         assignedBuildingId = b.id,
                         workerState = WorkerTaskState.WALK_TO_JOB,
                     )
                     mutableUnits.add(oxCart)
-                    b.copy(assignedWorkerId = oxCart.id)
-                } else {
-                    val idleIdx = mutableUnits.indexOfFirst {
-                        it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
-                    }
-                    if (idleIdx >= 0) {
-                        val w = mutableUnits[idleIdx]
-                        val workSite = resolveWorkSite(b, cur.tiles)
-                        val path = Pathfinder.findPath(
-                            GridPoint(w.x.toInt(), w.y.toInt()),
-                            workSite,
-                            cur.tiles,
-                            buildings,
-                            Faction.PLAYER,
-                            maxExpansions = 400,
-                        )
-                        mutableUnits[idleIdx] = w.copy(
-                            assignedBuildingId = b.id,
-                            workerState = WorkerTaskState.WALK_TO_JOB,
-                            path = path,
-                            order = UnitOrderType.MOVE,
-                        )
-                        b.copy(assignedWorkerId = w.id)
-                    } else b
                 }
+            }
+            if (b.faction == Faction.PLAYER && BuildingCatalog.of(b.type).workersRequired > 0 && b.assignedWorkerId == null) {
+                val idleIdx = mutableUnits.indexOfFirst {
+                    it.faction == Faction.PLAYER && it.type == UnitType.WORKER && it.assignedBuildingId == null
+                }
+                if (idleIdx >= 0) {
+                    val w = mutableUnits[idleIdx]
+                    val workSite = resolveWorkSite(b, cur.tiles)
+                    val path = Pathfinder.findPath(
+                        GridPoint(w.x.toInt(), w.y.toInt()),
+                        workSite,
+                        cur.tiles,
+                        buildings,
+                        Faction.PLAYER,
+                        maxExpansions = 400,
+                    )
+                    mutableUnits[idleIdx] = w.copy(
+                        assignedBuildingId = b.id,
+                        workerState = WorkerTaskState.WALK_TO_JOB,
+                        path = path,
+                        order = UnitOrderType.MOVE,
+                    )
+                    b.copy(assignedWorkerId = w.id)
+                } else b
             } else b
         }
 
@@ -1757,6 +2055,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 val rem = t.resourceAmount - 50
                                 currentTiles[cutTile.y][cutTile.x] = if (rem <= 0) {
                                     felledTree = true
+                                    val felledKey = (cutTile.y.toLong() shl 16) or (cutTile.x.toLong() and 0xFFFF)
+                                    recentlyFelledForests[felledKey] = 65f
+                                    if (felledForestSeeds.size > 28) felledForestSeeds.removeAt(0)
+                                    felledForestSeeds.add(cutTile)
+                                    audio.play(SoundEffect.CHOP)
+                                    nextFallingTrees.add(
+                                        FallingTreeAnim(
+                                            id = nextId(),
+                                            x = cutTile.x,
+                                            y = cutTile.y,
+                                            variant = t.variant,
+                                            progress = 0f,
+                                            fallRight = u.x <= cutTile.x + 0.5f,
+                                        ),
+                                    )
                                     t.copy(terrain = TerrainType.GRASS, variant = 0, resourceAmount = 0)
                                 } else {
                                     t.copy(resourceAmount = rem)
@@ -1818,6 +2131,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             if (resType == ResourceType.FISH) {
                                 stats = stats.copy(fishCaught = stats.fishCaught + amt)
+                            } else if (resType == ResourceType.STONE || resType == ResourceType.IRON) {
+                                audio.play(SoundEffect.MINE)
                             }
                         } else if (wKey != null && amt > 0) {
                             resources = when (wKey) {
@@ -1907,7 +2222,44 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val animals = KingdomAi.updateWildlife(dt, cur.animals, cur.tiles)
+        // Ecosystem tree regrowth in NEARBY EMPTY tiles (never the exact tile just felled!)
+        val iter = recentlyFelledForests.entries.iterator()
+        while (iter.hasNext()) {
+            val e = iter.next()
+            val rem = e.value - dt
+            if (rem <= 0f) iter.remove() else e.setValue(rem)
+        }
+        ecoRegrowthTimer += dt
+        if (ecoRegrowthTimer >= 16f) {
+            ecoRegrowthTimer = 0f
+            val regrown = tryRegrowForestTile(currentTiles, buildings)
+            if (regrown != null) {
+                if (!tilesMutated) {
+                    currentTiles = Array(currentTiles.size) { ry -> currentTiles[ry].copyOf() }
+                    tilesMutated = true
+                }
+                val t = currentTiles[regrown.y][regrown.x]
+                currentTiles[regrown.y][regrown.x] = t.copy(
+                    terrain = TerrainType.FOREST,
+                    variant = (regrown.x + regrown.y) % 3,
+                    resourceAmount = 100,
+                )
+                if (settings.value.showFloatingNumbers) {
+                    floats.add(FloatingText(nextId(), "درخت جدید روئید", regrown.x + 0.5f, regrown.y + 0.2f, 1.5f, 1.5f, true))
+                }
+            }
+        }
+
+        // Ecosystem wildlife replenishment after hunting
+        var animals = KingdomAi.updateWildlife(dt, cur.animals, currentTiles)
+        wildlifeRegrowthTimer += dt
+        if (wildlifeRegrowthTimer >= 18f) {
+            wildlifeRegrowthTimer = 0f
+            val cap = settings.value.graphicsQuality.maxWildlife
+            if (animals.size < cap) {
+                animals = KingdomAi.respawnEcosystemWildlife(animals, currentTiles, buildings, cap, ::nextId)
+            }
+        }
 
         var storyPanel = cur.storyPanel
         var storyChapter = cur.storyChapterIndex
@@ -1960,6 +2312,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             else -> MatchOutcome.ONGOING
         }
 
+        // Smoothly interpolate gate open/close animations (~0.65s mechanical cycle)
+        val nextGateProgress = cur.gateAnimProgress.toMutableMap()
+        val liveGateIds = HashSet<Int>()
+        for (b in buildings) {
+            if (!BuildingCatalog.isGate(b.type)) continue
+            liveGateIds.add(b.id)
+            val target = if (b.isOpen) 1f else 0f
+            val prev = nextGateProgress[b.id] ?: target
+            val step = dt / 0.65f
+            val next = when {
+                prev < target -> (prev + step).coerceAtMost(target)
+                prev > target -> (prev - step).coerceAtLeast(target)
+                else -> target
+            }
+            nextGateProgress[b.id] = next
+        }
+        nextGateProgress.keys.retainAll(liveGateIds)
+
+        // Remove stumps where a new building was placed
+        for (b in buildings) {
+            nextStumps.remove(b.y * GameConstants.MAP_SIZE + b.x)
+        }
+
         _uiState.update {
             it.copy(
                 tiles = tiles,
@@ -1968,6 +2343,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 animals = animals,
                 projectiles = combat.projectiles,
                 floatingTexts = floats.takeLast(24),
+                fallingTrees = nextFallingTrees,
+                felledStumps = nextStumps,
+                gateAnimProgress = nextGateProgress,
                 resources = resources,
                 storageCap = storageCap,
                 stats = stats,
@@ -2046,6 +2424,51 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return best ?: GridPoint(b.x, b.y)
     }
 
+    /**
+     * Picks an empty GRASS tile near an existing forest or recently felled site (radius 2..4),
+     * strictly avoiding the exact felled tile itself so forests migrate & regrow naturally.
+     */
+    private fun tryRegrowForestTile(
+        tiles: Array<Array<TileData>>,
+        buildings: List<BuildingEntity>,
+    ): GridPoint? {
+        if (tiles.isEmpty()) return null
+        val size = GameConstants.MAP_SIZE
+        val blocked = buildings.map { (it.y.toLong() shl 16) or (it.x.toLong() and 0xFFFF) }.toHashSet()
+        val rng = kotlin.random.Random(System.nanoTime())
+
+        val seedPoint: GridPoint = if (felledForestSeeds.isNotEmpty() && rng.nextFloat() < 0.72f) {
+            felledForestSeeds[rng.nextInt(felledForestSeeds.size)]
+        } else {
+            var found: GridPoint? = null
+            for (attempt in 0 until 25) {
+                val rx = rng.nextInt(3, size - 3)
+                val ry = rng.nextInt(3, size - 3)
+                if (tiles[ry][rx].terrain == TerrainType.FOREST) {
+                    found = GridPoint(rx, ry)
+                    break
+                }
+            }
+            found ?: return null
+        }
+
+        for (attempt in 0 until 28) {
+            val dx = rng.nextInt(-4, 5)
+            val dy = rng.nextInt(-4, 5)
+            if (dx == 0 && dy == 0) continue
+            if (kotlin.math.abs(dx) + kotlin.math.abs(dy) < 2) continue
+            val nx = (seedPoint.x + dx).coerceIn(2, size - 3)
+            val ny = (seedPoint.y + dy).coerceIn(2, size - 3)
+            val key = (ny.toLong() shl 16) or (nx.toLong() and 0xFFFF)
+            val packed = ny * size + nx
+            if (key in recentlyFelledForests || key in blocked || packed in _uiState.value.felledStumps) continue
+            if (tiles[ny][nx].terrain == TerrainType.GRASS) {
+                return GridPoint(nx, ny)
+            }
+        }
+        return null
+    }
+
     private fun findFreeAdjacentTile(
         cx: Int,
         cy: Int,
@@ -2104,9 +2527,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             unlockedTechIds = state.unlockedTechIds.toList(),
             unlockedAchievementIds = state.achievements.filter { it.unlocked }.map { it.id },
             quests = state.quests.map { SavedQuestDto(it.id, it.current, it.completed, it.claimed) },
-            buildings = state.buildings.map { SavedBuildingDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress) },
+            buildings = state.buildings.map { SavedBuildingDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress, it.isOpen) },
             units = state.units.map { SavedUnitDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp) },
             exploredCoords = explored,
+            felledStumps = state.felledStumps.toList(),
         )
     }
 
@@ -2120,11 +2544,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (WorldMapGenerator.isInBounds(x, y)) baseTiles[y][x] = baseTiles[y][x].copy(fog = FogState.SHROUDED)
         }
         val buildings = dto.buildings.map {
-            BuildingEntity(it.id, runCatching { BuildingType.valueOf(it.type) }.getOrDefault(BuildingType.HOUSE), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress)
+            BuildingEntity(it.id, runCatching { BuildingType.valueOf(it.type) }.getOrDefault(BuildingType.HOUSE), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress, isOpen = it.isOpen)
         }
         val units = dto.units.map {
             UnitEntity(it.id, runCatching { UnitType.valueOf(it.type) }.getOrDefault(UnitType.SWORDSMAN), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp)
         }
+        val restoredGateProgress = buildings
+            .filter { BuildingCatalog.isGate(it.type) }
+            .associate { it.id to (if (it.isOpen) 1f else 0f) }
         nextIdCounter = maxOf(buildings.maxOfOrNull { it.id } ?: 100, units.maxOfOrNull { it.id } ?: 100) + 10
         val animals = WorldMapGenerator.spawnWildlife(baseTiles, ::nextId, dto.mapSeed)
         waveIndex = dto.waveIndex
@@ -2170,6 +2597,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             },
             achievements = ProgressionSystem.initialAchievements().map { it.copy(unlocked = it.id in dto.unlockedAchievementIds) },
             mapSeed = dto.mapSeed,
+            felledStumps = dto.felledStumps.toSet(),
+            gateAnimProgress = restoredGateProgress,
             nextWaveSecondsLeft = nextWaveTimer.toInt(),
         )
     }

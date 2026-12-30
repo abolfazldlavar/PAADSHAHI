@@ -36,24 +36,25 @@ object WorldMapGenerator {
             Array(size) { x ->
                 val diag = (x + (size - 1 - y)).toFloat() / ((size - 1) * 2f)
                 val riverCenter = when (template) {
-                    MapTemplate.RIVER_VALLEY -> (size * 0.5f) + sin(x * 0.16f) * 4.2f + (x - size * 0.5f) * -0.18f
-                    MapTemplate.DESERT_OASIS -> (size * 0.52f) + sin(x * 0.11f) * 2.5f
-                    MapTemplate.HIGHLAND_CASCADES -> (size * 0.46f) + sin(x * 0.21f) * 5.0f
-                    MapTemplate.TWO_RIVERS -> (size * 0.36f) + sin(x * 0.14f) * 3.0f
-                    MapTemplate.TWIN_BRIDGES -> (size * 0.50f) + sin(x * 0.08f) * 1.8f
-                    MapTemplate.EMERALD_DELTA -> (size * 0.48f) + sin(x * 0.25f) * 6.0f
-                    MapTemplate.GOLDEN_STEPPE -> (size * 0.56f) + sin(x * 0.10f) * 2.2f
-                    MapTemplate.IRON_FJORD -> (size * 0.45f) + sin(x * 0.18f) * 3.4f
-                    MapTemplate.LION_HEART_PASS -> (size * 0.50f) + (x - size * 0.5f) * 0.12f
-                    MapTemplate.SAND_CITADEL -> (size * 0.48f) + sin(x * 0.13f) * 2.4f
+                    MapTemplate.RIVER_VALLEY -> (size * 0.5f) + sin(x * 0.14f) * 4.4f + sin(x * 0.31f + 1.2f) * 1.4f + (x - size * 0.5f) * -0.18f
+                    MapTemplate.DESERT_OASIS -> (size * 0.52f) + sin(x * 0.11f) * 2.8f + sin(x * 0.27f) * 0.9f
+                    MapTemplate.HIGHLAND_CASCADES -> (size * 0.46f) + sin(x * 0.19f) * 5.2f + sin(x * 0.37f + 0.6f) * 1.3f
+                    MapTemplate.TWO_RIVERS -> (size * 0.36f) + sin(x * 0.14f) * 3.2f + sin(x * 0.29f) * 0.9f
+                    MapTemplate.TWIN_BRIDGES -> (size * 0.50f) + sin(x * 0.08f) * 2.1f + sin(x * 0.24f) * 0.6f
+                    MapTemplate.EMERALD_DELTA -> (size * 0.48f) + sin(x * 0.22f) * 6.2f + sin(x * 0.41f) * 1.5f
+                    MapTemplate.GOLDEN_STEPPE -> (size * 0.56f) + sin(x * 0.10f) * 2.4f + sin(x * 0.25f) * 0.8f
+                    MapTemplate.IRON_FJORD -> (size * 0.45f) + sin(x * 0.18f) * 3.6f + sin(x * 0.34f) * 1.0f
+                    MapTemplate.LION_HEART_PASS -> (size * 0.50f) + (x - size * 0.5f) * 0.12f + sin(x * 0.17f) * 1.2f
+                    MapTemplate.SAND_CITADEL -> (size * 0.48f) + sin(x * 0.13f) * 2.6f + sin(x * 0.29f) * 0.8f
                     MapTemplate.VOLCANIC_CRATER -> -10f
                     MapTemplate.ROYAL_ISLAND -> -10f
                 }
                 val river2Center = if (template == MapTemplate.TWO_RIVERS) {
-                    (size * 0.66f) - sin(x * 0.15f) * 3.2f
+                    (size * 0.66f) - sin(x * 0.15f) * 3.4f + sin(x * 0.33f) * 0.8f
                 } else -20f
-                val distToRiver = abs(y - riverCenter)
-                val distToRiver2 = abs(y - river2Center)
+                val riverWobble = sin(x * 0.23f + y * 0.19f) * 0.42f
+                val distToRiver = abs(y - riverCenter) - riverWobble * 0.6f
+                val distToRiver2 = abs(y - river2Center) - riverWobble * 0.5f
                 val distFromCenter = hypot((x - size * 0.5f), (y - size * 0.5f))
 
                 val terrain = when {
@@ -365,11 +366,15 @@ object WorldMapGenerator {
 
     private fun carveLake(tiles: Array<Array<TileData>>, cx: Int, cy: Int, radius: Float) {
         val size = tiles.size
-        val r = radius.toInt() + 1
+        val r = radius.toInt() + 2
         for (y in (cy - r).coerceAtLeast(2)..(cy + r).coerceAtMost(size - 3)) {
             for (x in (cx - r).coerceAtLeast(2)..(cx + r).coerceAtMost(size - 3)) {
-                val d = hypot((x - cx).toFloat(), (y - cy).toFloat())
-                if (d <= radius) {
+                val dx = (x - cx).toFloat()
+                val dy = (y - cy).toFloat()
+                val ang = kotlin.math.atan2(dy.toDouble(), dx.toDouble()).toFloat()
+                val organicEdge = sin(ang * 3f + cx * 0.5f) * 0.55f + kotlin.math.cos(ang * 5f + cy * 0.4f) * 0.32f
+                val d = hypot(dx, dy)
+                if (d <= radius + organicEdge) {
                     tiles[y][x] = tiles[y][x].copy(terrain = TerrainType.LAKE, elevation = 0, resourceAmount = 500)
                 }
             }
@@ -440,9 +445,12 @@ object WorldMapGenerator {
         val r = radius.toInt() + 1
         for (y in (cy - r).coerceAtLeast(3)..(cy + r).coerceAtMost(size - 4)) {
             for (x in (cx - r).coerceAtLeast(3)..(cx + r).coerceAtMost(size - 4)) {
-                val dist = hypot((x - cx).toFloat(), (y - cy).toFloat())
-                // Slight organic wobble so pitch marshes look like natural tar swamps
-                val wobble = sin(x * 1.3f + y * 0.9f) * 0.45f
+                val dx = (x - cx).toFloat()
+                val dy = (y - cy).toFloat()
+                val dist = hypot(dx, dy)
+                val ang = kotlin.math.atan2(dy.toDouble(), dx.toDouble()).toFloat()
+                // Multi-frequency organic wobble so pitch marshes form curved natural tar bogs
+                val wobble = sin(ang * 3f + cx * 0.7f) * 0.62f + kotlin.math.cos(ang * 5f - cy * 0.5f) * 0.35f + sin(x * 1.1f + y * 0.8f) * 0.28f
                 if (dist <= radius + wobble) {
                     val t = tiles[y][x].terrain
                     if (t != TerrainType.WATER && t != TerrainType.LAKE && t != TerrainType.WATERFALL &&

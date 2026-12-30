@@ -18,6 +18,7 @@ import com.example.kingdom.core.Faction
 import com.example.kingdom.core.TerrainType
 import com.example.kingdom.core.UnitType
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.adjustColor
+import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawAdobeBox
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawArchedDoor
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawBannerDetailed
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawBarrel
@@ -27,10 +28,14 @@ import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawGlowWindow
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawGroundShadow
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawIsoBoxDetailed
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawIsoDiamondShaded
+import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawKahgelRoof
+import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawPersianWindow
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawPineTreeDetailed
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawPitchedRoof
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawRockDetailed
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawRoundTreeDetailed
+import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawStonePlinth
+import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.drawUpgradeTrim
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.fillPaint
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.fillPolyGrad
 import com.example.kingdom.ui.graphics.SpriteRenderPrimitives.strokePaint
@@ -51,24 +56,34 @@ class PixelArtAtlas(context: Context? = null) {
         SurfaceTextures.ensureLoaded(context)
     }
 
+    private data class BuildingSpriteKey(
+        val type: BuildingType,
+        val faction: Faction,
+        val level: Int,
+        val variant: Int,
+    )
+
     private data class UnitSpriteKey(
         val type: UnitType,
         val faction: Faction,
         val facingLeft: Boolean,
         val walkFrame: Int,
+        val variant: Int,
     )
 
     private data class AnimalSpriteKey(
         val type: AnimalType,
         val facingLeft: Boolean,
         val walkFrame: Int,
+        val variant: Int,
     )
 
     private val terrainCache = HashMap<Pair<TerrainType, Int>, ImageBitmap>()
     private val terrainPropCache = HashMap<Pair<TerrainType, Int>, ImageBitmap?>()
-    private val buildingCache = HashMap<Pair<BuildingType, Faction>, ImageBitmap>()
+    private val buildingCache = HashMap<BuildingSpriteKey, ImageBitmap>()
     private val unitCache = HashMap<UnitSpriteKey, ImageBitmap>()
     private val animalCache = HashMap<AnimalSpriteKey, ImageBitmap>()
+    private val stumpCache = HashMap<Int, ImageBitmap>()
 
     private val terrainScale = 6f
     private val buildingScale = 6f
@@ -91,21 +106,73 @@ class PixelArtAtlas(context: Context? = null) {
         return built
     }
 
-    fun getBuilding(type: BuildingType, faction: Faction): ImageBitmap {
-        val key = type to faction
-        return buildingCache.getOrPut(key) { buildBuildingSprite(type, faction) }
+    fun getBuilding(type: BuildingType, faction: Faction, level: Int = 1, variant: Int = 0): ImageBitmap {
+        val key = BuildingSpriteKey(type, faction, level.coerceIn(1, 3), variant and 3)
+        return buildingCache.getOrPut(key) { buildBuildingSprite(type, faction, key.level, key.variant) }
     }
 
-    fun getUnit(type: UnitType, faction: Faction, facingLeft: Boolean, walkFrame: Int = 0): ImageBitmap {
+    fun getUnit(type: UnitType, faction: Faction, facingLeft: Boolean, walkFrame: Int = 0, variant: Int = 0): ImageBitmap {
         val frame = walkFrame.coerceIn(0, 4)
-        val key = UnitSpriteKey(type, faction, facingLeft, frame)
-        return unitCache.getOrPut(key) { UnitSpriteRenderer.buildUnit(type, faction, facingLeft, frame) }
+        val key = UnitSpriteKey(type, faction, facingLeft, frame, variant and 3)
+        return unitCache.getOrPut(key) { UnitSpriteRenderer.buildUnit(type, faction, facingLeft, frame, key.variant) }
     }
 
-    fun getAnimal(type: AnimalType, facingLeft: Boolean, walkFrame: Int = 0): ImageBitmap {
+    fun getAnimal(type: AnimalType, facingLeft: Boolean, walkFrame: Int = 0, variant: Int = 0): ImageBitmap {
         val frame = walkFrame.coerceIn(0, 4)
-        val key = AnimalSpriteKey(type, facingLeft, frame)
-        return animalCache.getOrPut(key) { UnitSpriteRenderer.buildAnimal(type, facingLeft, frame) }
+        val v = ((variant % 3) + 3) % 3
+        val key = AnimalSpriteKey(type, facingLeft, frame, v)
+        return animalCache.getOrPut(key) { UnitSpriteRenderer.buildAnimal(type, facingLeft, frame, v) }
+    }
+
+    /**
+     * Persistent mossy cut tree stump rendered after a woodcutter fells a FOREST tile.
+     */
+    fun getStump(variant: Int): ImageBitmap {
+        val v = variant and 3
+        return stumpCache.getOrPut(v) { buildStumpSprite(v) }
+    }
+
+    private fun buildStumpSprite(variant: Int): ImageBitmap {
+        val (bmp, c) = newScaledSprite(48, 36, 4f)
+        val cx = 24f
+        val cy = 24f
+        val p = fillPaint()
+        drawGroundShadow(c, cx + 1.2f, cy + 2.8f, 12.5f, 5.2f, 92)
+
+        // Root flares anchoring stump into the soil
+        val rootPath = Path().apply {
+            moveTo(cx - 11.5f, cy + 3.0f)
+            cubicTo(cx - 7.5f, cy - 0.5f, cx - 6.8f, cy - 5.2f, cx - 6.4f, cy - 8.2f)
+            lineTo(cx + 6.4f, cy - 8.2f)
+            cubicTo(cx + 6.8f, cy - 5.2f, cx + 7.5f, cy - 0.5f, cx + 11.8f, cy + 3.2f)
+            cubicTo(cx + 6.2f, cy + 4.4f, cx + 3.0f, cy + 2.2f, cx, cy + 4.2f)
+            cubicTo(cx - 3.2f, cy + 2.4f, cx - 6.8f, cy + 4.5f, cx - 11.5f, cy + 3.0f)
+            close()
+        }
+        val barkLight = if (variant == 3) 0xFF8E7B68.toInt() else 0xFF7D5230.toInt()
+        val barkDark = if (variant == 3) 0xFF4D4238.toInt() else 0xFF3E2412.toInt()
+        p.shader = LinearGradient(cx - 9f, cy, cx + 9f, cy, barkLight, barkDark, Shader.TileMode.CLAMP)
+        c.drawPath(rootPath, p)
+        SpriteRenderPrimitives.overlayTexture(c, rootPath, SurfaceTextures.woodShader(scale = 0.09f, seed = variant * 13), alpha = 115, multiply = true)
+        c.drawPath(rootPath, strokePaint(0.6f, 0x8824140A.toInt()))
+
+        // Cut wood top oval with concentric growth rings
+        val topRect = RectF(cx - 6.8f, cy - 10.6f, cx + 6.8f, cy - 5.0f)
+        p.shader = RadialGradient(cx - 1.2f, cy - 8.2f, 7.2f, intArrayOf(0xFFE8C891.toInt(), 0xFFC79A5E.toInt(), 0xFF8E6334.toInt()), floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
+        c.drawOval(topRect, p)
+        c.drawOval(RectF(cx - 4.4f, cy - 9.4f, cx + 4.4f, cy - 6.2f), strokePaint(0.45f, 0x887A4F26.toInt()))
+        c.drawOval(RectF(cx - 2.2f, cy - 8.6f, cx + 2.2f, cy - 7.0f), strokePaint(0.4f, 0x886B431E.toInt()))
+        c.drawOval(topRect, strokePaint(0.65f, 0xAA4D3018.toInt()))
+
+        // Subtle moss patch & tiny nearby sawdust flecks
+        p.shader = null
+        p.color = 0xFF5A943E.toInt()
+        c.drawOval(RectF(cx - 7.8f, cy - 1.2f, cx - 3.6f, cy + 2.0f), p)
+        c.drawOval(RectF(cx + 4.2f, cy + 0.2f, cx + 8.0f, cy + 2.8f), p)
+        p.color = 0xFFD9B277.toInt()
+        c.drawCircle(cx + 9.2f, cy + 2.4f, 0.9f, p)
+        c.drawCircle(cx - 9.5f, cy + 3.2f, 0.75f, p)
+        return bmp.asImageBitmap()
     }
 
     private fun newScaledSprite(logicalW: Int, logicalH: Int, scale: Float): Pair<Bitmap, Canvas> {
@@ -440,7 +507,7 @@ class PixelArtAtlas(context: Context? = null) {
 
     private fun buildTerrainPropSprite(type: TerrainType, variant: Int): ImageBitmap? {
         val hasProp = when (type) {
-            TerrainType.WATER, TerrainType.LAKE, TerrainType.ROAD -> false
+            TerrainType.WATER, TerrainType.LAKE, TerrainType.ROAD, TerrainType.PITCH_MARSH -> false
             TerrainType.FERTILE -> variant >= 2
             TerrainType.SAND -> variant == 1 || variant == 3
             else -> true
@@ -563,32 +630,77 @@ class PixelArtAtlas(context: Context? = null) {
                 c.drawCircle(cx + 3f, cy - 2f, 1.6f, p)
             }
             TerrainType.MOUNTAIN -> {
-                val mlPts = floatArrayOf(cx - 28f, cy + 6f, cx - 2f, cy - 31f, cx + 1f, cy + 13f)
-                val mrPts = floatArrayOf(cx + 28f, cy + 6f, cx - 2f, cy - 31f, cx + 1f, cy + 13f)
-                fillPolyGrad(c, mlPts, 0xFF968C7D.toInt(), 0xFF6B6357.toInt(), cx - 20f, cy - 28f, cx, cy + 12f, 0x662B241E, 0.5f)
-                SpriteRenderPrimitives.overlayTexture(c, SpriteRenderPrimitives.makePath(mlPts), SurfaceTextures.graniteShader(scale = 0.16f, variant = variant), 165, multiply = true)
-                fillPolyGrad(c, mrPts, 0xFF635B50.toInt(), 0xFF3E3831.toInt(), cx, cy - 28f, cx + 22f, cy + 12f, 0x66211C17, 0.5f)
-                SpriteRenderPrimitives.overlayTexture(c, SpriteRenderPrimitives.makePath(mrPts), SurfaceTextures.graniteShader(scale = 0.16f, variant = variant + 7), 175, multiply = true)
-                c.drawLine(cx - 2f, cy - 31f, cx + 1f, cy + 13f, strokePaint(0.75f, 0x88E8E2D8.toInt()))
-                fillPolyGrad(c, floatArrayOf(cx - 12f, cy - 16f, cx - 2f, cy - 31f, cx + 8f, cy - 14f, cx - 1f, cy - 10f), 0xFFFFFFFF.toInt(), 0xFFD6DCE8.toInt(), cx - 8f, cy - 31f, cx + 6f, cy - 10f)
+                drawGroundShadow(c, cx + 2f, cy + 7f, 29f, 11f, 88)
+                // Organic curved secondary flank ridge behind main peak
+                val backPeak = Path().apply {
+                    moveTo(cx - 30f, cy + 8f)
+                    cubicTo(cx - 24f, cy - 8f, cx - 18f, cy - 22f, cx - 12f, cy - 21f)
+                    cubicTo(cx - 6f, cy - 19f, cx + 2f, cy - 4f, cx + 8f, cy + 10f)
+                    close()
+                }
+                p.shader = LinearGradient(cx - 26f, cy - 20f, cx + 6f, cy + 10f, 0xFF8C8272.toInt(), 0xFF564F45.toInt(), Shader.TileMode.CLAMP)
+                c.drawPath(backPeak, p)
+                SpriteRenderPrimitives.overlayTexture(c, backPeak, SurfaceTextures.graniteShader(scale = 0.16f, variant = variant + 3), 155, multiply = true)
+
+                // Organic multi-ridged central peak with curved scree slopes (no flat pyramid triangles!)
+                val mainLeft = Path().apply {
+                    moveTo(cx - 28f, cy + 10f)
+                    cubicTo(cx - 20f, cy - 2f, cx - 11f, cy - 24f, cx + 1f, cy - 30f)
+                    cubicTo(cx + 3f, cy - 18f, cx - 2f, cy - 4f, cx + 3f, cy + 13f)
+                    quadTo(cx - 12f, cy + 16f, cx - 28f, cy + 10f)
+                    close()
+                }
+                val mainRight = Path().apply {
+                    moveTo(cx + 1f, cy - 30f)
+                    cubicTo(cx + 11f, cy - 22f, cx + 22f, cy - 6f, cx + 29f, cy + 9f)
+                    quadTo(cx + 16f, cy + 16f, cx + 3f, cy + 13f)
+                    cubicTo(cx - 2f, cy - 4f, cx + 3f, cy - 18f, cx + 1f, cy - 30f)
+                    close()
+                }
+                p.shader = LinearGradient(cx - 22f, cy - 28f, cx + 2f, cy + 12f, 0xFFA39886.toInt(), 0xFF6B6256.toInt(), Shader.TileMode.CLAMP)
+                c.drawPath(mainLeft, p)
+                SpriteRenderPrimitives.overlayTexture(c, mainLeft, SurfaceTextures.graniteShader(scale = 0.16f, variant = variant), 162, multiply = true)
+                p.shader = LinearGradient(cx + 2f, cy - 28f, cx + 24f, cy + 12f, 0xFF6B6256.toInt(), 0xFF3A352E.toInt(), Shader.TileMode.CLAMP)
+                c.drawPath(mainRight, p)
+                SpriteRenderPrimitives.overlayTexture(c, mainRight, SurfaceTextures.graniteShader(scale = 0.16f, variant = variant + 7), 174, multiply = true)
+
+                // Curved alpine snow cap softly following ridge contour
+                val snowCap = Path().apply {
+                    moveTo(cx - 11f, cy - 16f)
+                    cubicTo(cx - 7f, cy - 22f, cx - 2f, cy - 29f, cx + 1f, cy - 30f)
+                    cubicTo(cx + 6f, cy - 26f, cx + 10f, cy - 19f, cx + 12f, cy - 14f)
+                    cubicTo(cx + 7f, cy - 12f, cx + 4f, cy - 16f, cx + 1f, cy - 11f)
+                    cubicTo(cx - 3f, cy - 16f, cx - 7f, cy - 12f, cx - 11f, cy - 16f)
+                    close()
+                }
+                p.shader = LinearGradient(cx - 8f, cy - 30f, cx + 10f, cy - 11f, 0xFFFFFFFF.toInt(), 0xFFC8D4E6.toInt(), Shader.TileMode.CLAMP)
+                c.drawPath(snowCap, p)
+                p.shader = null
+
+                // Tiny mossy rocky shoulder foothills blending into surrounding ground
+                drawRockDetailed(c, cx - 17f, cy + 9f, 0xFF7D7466.toInt(), 0xFF4D463C.toInt(), 0xFFABA18F.toInt(), 9.5f)
+                drawRockDetailed(c, cx + 15f, cy + 10f, 0xFF6E6559.toInt(), 0xFF423C34.toInt(), 0xFF9E9484.toInt(), 8.5f)
             }
             else -> return null
         }
         return bmp.asImageBitmap()
     }
 
-    private fun buildBuildingSprite(type: BuildingType, faction: Faction): ImageBitmap {
+    private fun buildBuildingSprite(type: BuildingType, faction: Faction, level: Int = 1, variant: Int = 0): ImageBitmap {
         val (bmp, c) = newScaledSprite(68, 76, buildingScale)
         val cx = 34f
         val by = 52f
         val stoneL = if (faction == Faction.ENEMY) 0xFF706A6E.toInt() else 0xFFE3D2AF.toInt()
         val stoneM = if (faction == Faction.ENEMY) 0xFF524C52.toInt() else 0xFFBFA982.toInt()
         val stoneD = if (faction == Faction.ENEMY) 0xFF363136.toInt() else 0xFF8C7756.toInt()
+        val adobeL = if (faction == Faction.ENEMY) 0xFFB8A39A.toInt() else 0xFFE6CFA5.toInt()
+        val adobeM = if (faction == Faction.ENEMY) 0xFF8F7D76.toInt() else 0xFFCDB080.toInt()
+        val adobeD = if (faction == Faction.ENEMY) 0xFF6B5B55.toInt() else 0xFF9C8157.toInt()
         val roof = if (faction == Faction.ENEMY) 0xFF6B242B.toInt() else 0xFFA64129.toInt()
         val wood = 0xFF855835.toInt()
         val woodL = 0xFFB0804F.toInt()
         val woodD = 0xFF52351F.toInt()
-        val s = type.ordinal
+        val s = type.ordinal * 7 + variant * 13 + level * 5
 
         // Cinematic soft contact ambient-occlusion ground shadow beneath every building
         drawGroundShadow(c, cx, by + 3f, 29f, 13.5f, 108)
@@ -920,39 +1032,106 @@ class PixelArtAtlas(context: Context? = null) {
                 c.drawOval(RectF(cx - 7f, by - 19.5f, cx + 7f, by - 14f), fillPaint().apply { color = 0xFFFF6D1F.toInt() })
             }
             BuildingType.HOUSE -> {
-                drawIsoBoxDetailed(c, cx, by, 18f, 9f, 13f, 0xFFE3D3B3.toInt(), 0xFFCBB590.toInt(), 0xFF9C8563.toInt(), texturedWood = true, seed = s)
-                drawPitchedRoof(c, cx, by - 12f, 21f, 11f, 14f, 0xFFB86E35.toInt(), 5)
-                drawArchedDoor(c, cx - 8f, by + 4f, 5.5f, 8f)
-                drawGlowWindow(c, cx + 9f, by - 6f, 4.2f, 4.2f)
+                // Distinct Persian rural & merchant dwellings by variant + clear architectural evolution at level 2 & 3
+                val effVariant = if (level >= 3 && variant < 2) variant + 2 else variant
+                if (level >= 2) {
+                    drawStonePlinth(c, cx, by + 1f, 19.5f, 9.8f, 3.0f, seed = s)
+                }
+                when (effVariant and 3) {
+                    0 -> {
+                        // Variant 0: Rural mud-brick / kahgel cottage with earthen straw-and-clay thatch roof & amphora
+                        drawAdobeBox(c, cx, by, 18f, 9f, 12.5f, adobeL, adobeM, adobeD, timberBeams = true, seed = s)
+                        drawKahgelRoof(c, cx, by - 12f, 21f, 10.8f, 12.5f, 0xFFCBA254.toInt(), seed = s)
+                        drawArchedDoor(c, cx - 8f, by + 4f, 5.5f, 7.6f)
+                        drawPersianWindow(c, cx + 8f, by - 5.5f, 4.0f, 4.2f, warm = true)
+                        // Clay water amphora resting beside the doorway
+                        val p = fillPaint()
+                        p.shader = LinearGradient(cx - 15f, by - 3f, cx - 11f, by + 3f, 0xFFD98F54.toInt(), 0xFF8A4E27.toInt(), Shader.TileMode.CLAMP)
+                        c.drawOval(RectF(cx - 15.2f, by - 1.5f, cx - 11.2f, by + 3.5f), p)
+                        p.shader = null
+                    }
+                    1 -> {
+                        // Variant 1: Timber-beamed adobe farmer house with side thatch porch, hay bale & hearth chimney
+                        drawAdobeBox(c, cx - 2f, by, 18.5f, 9.2f, 13.5f, 0xFFEAD7B6.toInt(), 0xFFCDB48C.toInt(), 0xFF9F8762.toInt(), timberBeams = true, seed = s)
+                        drawKahgelRoof(c, cx - 2f, by - 13f, 21.5f, 11f, 13f, 0xFFBE924A.toInt(), seed = s + 2)
+                        // Side timber awning porch
+                        drawIsoBoxDetailed(c, cx + 14f, by + 2f, 6.2f, 3.2f, 2.2f, woodL, wood, woodD, texturedWood = true)
+                        c.drawLine(cx + 18f, by + 2f, cx + 18f, by - 8f, strokePaint(1.1f, woodD))
+                        drawKahgelRoof(c, cx + 14f, by - 8f, 7.2f, 3.8f, 4.2f, 0xFFB08442.toInt(), seed = s + 4)
+                        // Mud chimney
+                        drawIsoBoxDetailed(c, cx - 11f, by - 15f, 3.2f, 1.8f, 10f, adobeL, adobeM, adobeD, seed = s + 6)
+                        drawArchedDoor(c, cx - 9f, by + 4f, 5.5f, 7.8f)
+                        drawPersianWindow(c, cx + 6.5f, by - 6f, 4.2f, 4.5f, warm = true)
+                    }
+                    2 -> {
+                        // Variant 2: Traditional Persian flat-roof adobe courtyard home with parapet, rafters & woven rug
+                        drawAdobeBox(c, cx, by + 1f, 20f, 10f, 15.5f, adobeL, adobeM, adobeD, timberBeams = true, seed = s)
+                        // Stepped earthen roof parapet framing a sunken terrace
+                        drawAdobeBox(c, cx, by - 14.5f, 20.5f, 10.2f, 3.0f, 0xFFEED9B3.toInt(), 0xFFD4B788.toInt(), 0xFFA3885E.toInt(), timberBeams = false, seed = s + 3)
+                        // Small rooftop storage wind-alcove / stairwell
+                        drawAdobeBox(c, cx - 8f, by - 16f, 6.5f, 3.5f, 7.5f, adobeL, adobeM, adobeD, timberBeams = true, seed = s + 5)
+                        // Woven Persian crimson rug hanging over front parapet edge
+                        fillPolyGrad(c, floatArrayOf(cx + 2f, by - 11.5f, cx + 9f, by - 15f, cx + 9f, by - 8.5f, cx + 2f, by - 5f), 0xFFB83227.toInt(), 0xFF7D1F18.toInt(), cx + 2f, by - 15f, cx + 9f, by - 5f, 0x8838140E.toInt(), 0.4f)
+                        drawArchedDoor(c, cx - 7f, by + 5f, 6.0f, 8.8f)
+                        drawPersianWindow(c, cx + 8f, by - 5f, 4.5f, 5.0f, warm = true, glazedTrim = level >= 2)
+                        drawBarrel(c, cx + 14f, by + 4f, 4.2f, 5.2f)
+                    }
+                    else -> {
+                        // Variant 3: Wealthier 2-tier merchant townhome with baked terracotta trim & glazed turquoise lattice windows
+                        drawAdobeBox(c, cx, by + 1f, 21f, 10.5f, 16f, 0xFFEDDDC0.toInt(), 0xFFD8BF96.toInt(), 0xFFA88F69.toInt(), timberBeams = true, seed = s)
+                        drawAdobeBox(c, cx - 2f, by - 13f, 14f, 7f, 10.5f, 0xFFF2E3C9.toInt(), 0xFFE0C89F.toInt(), 0xFFB09870.toInt(), timberBeams = true, seed = s + 4)
+                        drawPitchedRoof(c, cx - 2f, by - 23f, 16.5f, 8.4f, 11.5f, 0xFFA8422B.toInt(), shingleLines = 5)
+                        drawArchedDoor(c, cx - 9f, by + 5f, 6.5f, 9.5f)
+                        drawPersianWindow(c, cx + 9f, by - 6f, 4.8f, 5.2f, warm = true, glazedTrim = true)
+                        drawPersianWindow(c, cx - 2f, by - 17.5f, 4.4f, 4.8f, warm = true, glazedTrim = true)
+                    }
+                }
+                drawUpgradeTrim(c, cx, by, 19f, 9.5f, by - 26f, level, faction)
             }
             BuildingType.MARKET -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 3f, 24.5f, 12.2f, 2.8f, seed = s)
                 drawIsoBoxDetailed(c, cx, by + 2f, 24f, 12f, 6f, 0xFFC2A373.toInt(), 0xFF8D724B.toInt(), 0xFF6B5334.toInt(), texturedWood = true)
                 drawIsoBoxDetailed(c, cx - 10f, by - 4f, 10.5f, 5.5f, 9f, 0xFFCC4030.toInt(), 0xFFE3C58D.toInt(), 0xFF9E7F4B.toInt())
                 drawIsoBoxDetailed(c, cx + 10f, by - 6f, 10f, 5f, 9f, 0xFF2F6BA3.toInt(), 0xFFEBD29B.toInt(), 0xFFA68953.toInt())
+                if (level >= 2) {
+                    drawIsoBoxDetailed(c, cx, by - 10f, 8f, 4f, 8f, 0xFF2E8E8B.toInt(), 0xFFEBD29B.toInt(), 0xFFA68953.toInt())
+                }
                 drawBarrel(c, cx - 2f, by + 5f, 4.5f, 5.5f)
                 drawBannerDetailed(c, cx + 12f, by - 18f, faction)
+                drawUpgradeTrim(c, cx, by, 22f, 11f, by - 20f, level, faction)
             }
             BuildingType.GRANARY -> {
-                drawIsoBoxDetailed(c, cx, by, 22f, 11f, 16f, woodL, 0xFF96683A.toInt(), woodD, texturedWood = true, seed = s)
-                drawPitchedRoof(c, cx, by - 15f, 24f, 12f, 16f, 0xFFD9AA52.toInt(), 6)
+                if (level >= 2) drawStonePlinth(c, cx, by + 1f, 22.5f, 11.2f, 3.0f, seed = s)
+                drawAdobeBox(c, cx, by, 22f, 11f, 16f, adobeL, adobeM, adobeD, timberBeams = true, seed = s)
+                if (level >= 2) {
+                    drawPitchedRoof(c, cx, by - 15f, 24.5f, 12.2f, 16.5f, 0xFFB87834.toInt(), 6)
+                } else {
+                    drawKahgelRoof(c, cx, by - 15f, 24.5f, 12.2f, 15.5f, 0xFFD9AA52.toInt(), seed = s)
+                }
                 drawArchedDoor(c, cx + 8f, by + 5f, 7f, 10f)
+                drawPersianWindow(c, cx - 9f, by - 6f, 4.2f, 4.6f, warm = level >= 2)
                 drawBarrel(c, cx - 14f, by + 5f, 5f, 6.5f)
+                drawUpgradeTrim(c, cx, by, 22f, 11f, by - 31f, level, faction)
             }
             BuildingType.WOODCUTTER -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 1f, 18f, 9.2f, 2.6f, seed = s)
                 drawIsoBoxDetailed(c, cx, by, 17f, 9f, 12f, woodL, wood, woodD, texturedWood = true, seed = s)
-                drawPitchedRoof(c, cx, by - 11f, 19f, 9.5f, 12f, 0xFF633E22.toInt(), 4)
+                drawKahgelRoof(c, cx, by - 11f, 19.5f, 9.8f, 12f, if (level >= 2) 0xFF8C5A30.toInt() else 0xFFA6783F.toInt(), seed = s)
                 val p = fillPaint()
                 p.shader = LinearGradient(cx - 22f, by, cx - 8f, by + 5f, 0xFF9C6938.toInt(), woodD, Shader.TileMode.CLAMP)
                 c.drawRoundRect(RectF(cx - 22f, by + 1f, cx - 9f, by + 5.2f), 1.5f, 1.5f, p)
                 c.drawRoundRect(RectF(cx - 20f, by - 3f, cx - 10f, by + 1.2f), 1.5f, 1.5f, p)
+                drawUpgradeTrim(c, cx, by, 17f, 9f, by - 22f, level, faction)
             }
             BuildingType.QUARRY -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 3f, 22.5f, 11.4f, 3.0f, seed = s)
                 drawIsoBoxDetailed(c, cx, by + 2f, 22f, 11f, 10f, 0xFFBAB6AC.toInt(), 0xFF8C887E.toInt(), 0xFF66625A.toInt(), texturedStone = true, seed = s)
                 // Timber stone-lifting crane
                 c.drawLine(cx - 3f, by - 2f, cx - 3f, by - 28f, strokePaint(2.4f, woodD))
                 c.drawLine(cx - 3f, by - 28f, cx + 15f, by - 24f, strokePaint(2.0f, wood))
                 c.drawLine(cx + 12f, by - 24f, cx + 12f, by - 10f, strokePaint(0.9f, 0xFFE8DCC2.toInt()))
                 drawIsoBoxDetailed(c, cx + 12f, by - 5f, 5f, 2.5f, 5f, 0xFFD9D5CC.toInt(), 0xFFA6A299.toInt(), 0xFF7D7971.toInt())
+                drawUpgradeTrim(c, cx, by, 21f, 10.5f, by - 29f, level, faction)
             }
             BuildingType.IRON_MINE -> {
                 drawIsoBoxDetailed(c, cx, by + 2f, 22f, 11f, 15f, 0xFF6E7782.toInt(), 0xFF4B525C.toInt(), 0xFF333840.toInt(), texturedStone = true, seed = s)
@@ -960,6 +1139,7 @@ class PixelArtAtlas(context: Context? = null) {
                 // Gleaming iron ore veins & lantern
                 drawGlowWindow(c, cx + 9f, by - 7f, 3.5f, 4.5f)
                 c.drawCircle(cx - 12f, by - 9f, 2.2f, fillPaint().apply { color = 0xFFE3BA68.toInt() })
+                drawUpgradeTrim(c, cx, by, 21f, 10.5f, by - 16f, level, faction)
             }
             BuildingType.FARM -> {
                 drawIsoDiamondShaded(c, cx, by, 30f, 15f, 0xFF705030.toInt(), 0xFF563B20.toInt(), 0xFF3E2915.toInt(), 4f)
@@ -968,51 +1148,69 @@ class PixelArtAtlas(context: Context? = null) {
                     val col = if (i % 2 == 0) 0xFFEDC247.toInt() else 0xFFC9982E.toInt()
                     c.drawLine(cx - 18f + abs(i) * 3f, wy, cx + 14f - abs(i) * 2.5f, wy + 1.4f, strokePaint(2.4f, col))
                 }
+                if (level >= 2) {
+                    // Small earthen granary shed / hayrick anchoring upgraded farm plots
+                    drawAdobeBox(c, cx - 14f, by - 4f, 6.5f, 3.4f, 6.5f, adobeL, adobeM, adobeD, timberBeams = false, seed = s)
+                    drawKahgelRoof(c, cx - 14f, by - 10.5f, 7.6f, 4.0f, 5.2f, 0xFFD9AE55.toInt(), seed = s)
+                }
             }
             BuildingType.WINDMILL -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 1f, 15f, 7.8f, 3.0f, seed = s)
                 drawIsoBoxDetailed(c, cx, by, 14f, 7f, 28f, 0xFFE3CCA3.toInt(), 0xFFC7AD82.toInt(), 0xFF947B56.toInt(), texturedStone = true, seed = s)
                 drawPitchedRoof(c, cx, by - 27f, 16f, 8f, 13f, roof, 4)
                 drawArchedDoor(c, cx, by + 4f, 6f, 9f)
-                drawGlowWindow(c, cx - 5f, by - 14f, 3f, 4.5f)
+                drawPersianWindow(c, cx - 5f, by - 14f, 3.2f, 4.5f, glazedTrim = level >= 3)
+                drawUpgradeTrim(c, cx, by, 14f, 7f, by - 40f, level, faction)
             }
             BuildingType.BAKERY -> {
-                drawIsoBoxDetailed(c, cx, by, 20f, 10f, 15f, 0xFFE6D3B8.toInt(), 0xFFCBB290.toInt(), 0xFF9E8766.toInt(), texturedStone = true, seed = s)
+                if (level >= 2) drawStonePlinth(c, cx, by + 1f, 20.5f, 10.4f, 2.8f, seed = s)
+                drawAdobeBox(c, cx, by, 20f, 10f, 15f, adobeL, adobeM, adobeD, timberBeams = true, seed = s)
                 drawPitchedRoof(c, cx, by - 14f, 22f, 11f, 13f, 0xFFB84C2F.toInt(), 5)
                 drawIsoBoxDetailed(c, cx + 10f, by - 18f, 4f, 2.5f, 16f, 0xFF9E5A49.toInt(), 0xFF854738.toInt(), 0xFF633328.toInt(), texturedStone = true)
                 drawGlowWindow(c, cx - 6f, by - 5f, 4.2f, 5f)
+                drawUpgradeTrim(c, cx, by, 20f, 10f, by - 27f, level, faction)
             }
             BuildingType.HUNTER -> {
                 drawIsoBoxDetailed(c, cx, by, 15f, 8f, 11f, woodL, wood, woodD, texturedWood = true, seed = s)
-                drawPitchedRoof(c, cx, by - 10f, 17f, 8.5f, 11f, 0xFF436B2E.toInt(), 4)
-                drawGlowWindow(c, cx + 6f, by - 5f, 3.2f, 3.8f)
+                drawKahgelRoof(c, cx, by - 10f, 17.5f, 8.8f, 11f, 0xFF6E7A3B.toInt(), seed = s)
+                drawPersianWindow(c, cx + 6f, by - 5f, 3.4f, 4.0f)
+                drawUpgradeTrim(c, cx, by, 15f, 8f, by - 21f, level, faction)
             }
             BuildingType.BLACKSMITH -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 1f, 22.5f, 11.2f, 3.0f, seed = s)
                 drawIsoBoxDetailed(c, cx, by, 22f, 11f, 16f, 0xFF827B73.toInt(), 0xFF615B54.toInt(), 0xFF423E38.toInt(), texturedStone = true, seed = s)
                 drawPitchedRoof(c, cx, by - 15f, 23f, 11f, 12f, 0xFF4A443E.toInt(), 4)
                 drawGlowWindow(c, cx - 10f, by - 1f, 6.5f, 6f)
                 drawIsoBoxDetailed(c, cx + 9f, by - 18f, 4.2f, 2.6f, 16f, 0xFF635D56.toInt(), 0xFF4B4640.toInt(), 0xFF332F2B.toInt(), texturedStone = true)
+                drawUpgradeTrim(c, cx, by, 22f, 11f, by - 28f, level, faction)
             }
             BuildingType.BARRACKS -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 3f, 26.5f, 13.4f, 3.2f, seed = s)
                 drawIsoBoxDetailed(c, cx, by + 2f, 26f, 13f, 20f, stoneL, stoneM, stoneD, texturedStone = true, seed = s)
                 drawBattlementsDetailed(c, cx, by - 18f, 26f, 13f, stoneL, stoneM, stoneD)
                 drawArchedDoor(c, cx, by + 6f, 11f, 12f, portcullis = true)
-                drawGlowWindow(c, cx - 12f, by - 8f, 3.5f, 5f)
-                drawGlowWindow(c, cx + 12f, by - 8f, 3.5f, 5f)
+                drawPersianWindow(c, cx - 12f, by - 8f, 3.8f, 5f, glazedTrim = level >= 3)
+                drawPersianWindow(c, cx + 12f, by - 8f, 3.8f, 5f, glazedTrim = level >= 3)
                 drawBannerDetailed(c, cx - 18f, by - 20f, faction)
+                drawUpgradeTrim(c, cx, by, 25f, 12.5f, by - 24f, level, faction)
             }
             BuildingType.ARCHERY_RANGE -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 3f, 24.5f, 12.2f, 2.8f, seed = s)
                 drawIsoBoxDetailed(c, cx, by + 2f, 24f, 12f, 11f, woodL, 0xFF7D5530.toInt(), woodD, texturedWood = true, seed = s)
-                drawPitchedRoof(c, cx - 6f, by - 9f, 16f, 8f, 11f, 0xFF5D3D22.toInt(), 4)
+                drawKahgelRoof(c, cx - 6f, by - 9f, 16f, 8f, 11f, if (level >= 2) 0xFF8C532C.toInt() else 0xFFA6783C.toInt(), seed = s)
                 val p = fillPaint()
                 p.color = 0xFFF2ECE1.toInt(); c.drawCircle(cx + 12f, by - 9f, 4.8f, p)
                 p.color = 0xFFC7382B.toInt(); c.drawCircle(cx + 12f, by - 9f, 2.9f, p)
                 p.color = 0xFFF2C94C.toInt(); c.drawCircle(cx + 12f, by - 9f, 1.1f, p)
+                drawUpgradeTrim(c, cx, by, 22f, 11f, by - 20f, level, faction)
             }
             BuildingType.STABLE -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 3f, 26.5f, 13.4f, 2.8f, seed = s)
                 drawIsoBoxDetailed(c, cx, by + 2f, 26f, 13f, 15f, woodL, 0xFF704523.toInt(), woodD, texturedWood = true, seed = s)
-                drawPitchedRoof(c, cx, by - 13f, 27f, 13f, 14f, 0xFFB88A46.toInt(), 5)
+                drawKahgelRoof(c, cx, by - 13f, 27f, 13.5f, 14f, 0xFFC29547.toInt(), seed = s)
                 drawArchedDoor(c, cx - 8f, by + 6f, 9f, 10f)
                 drawArchedDoor(c, cx + 8f, by + 6f, 9f, 10f)
+                drawUpgradeTrim(c, cx, by, 25f, 12.5f, by - 27f, level, faction)
             }
             BuildingType.STOCKPILE -> {
                 drawIsoBoxDetailed(c, cx, by + 6f, 28f, 14f, 6f, woodL, 0xFF78532F.toInt(), woodD, texturedWood = true)
@@ -1022,6 +1220,7 @@ class PixelArtAtlas(context: Context? = null) {
                 drawBarrel(c, cx + 2f, by - 4f, 5.5f, 7.5f)
             }
             BuildingType.ARMOURY -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 3f, 24.5f, 12.2f, 3.0f, seed = s)
                 drawIsoBoxDetailed(c, cx, by + 2f, 24f, 12f, 18f, stoneL, stoneM, stoneD, texturedStone = true, seed = s)
                 drawPitchedRoof(c, cx, by - 16f, 25f, 12f, 13f, 0xFF704325.toInt(), 5)
                 drawArchedDoor(c, cx, by + 6f, 10f, 11f, portcullis = true)
@@ -1030,13 +1229,16 @@ class PixelArtAtlas(context: Context? = null) {
                 c.drawOval(RectF(cx - 4.2f, by - 13f, cx + 4.2f, by - 5f), p)
                 c.drawLine(cx, by - 16f, cx, by - 3f, strokePaint(1.1f, 0xFF4A5461.toInt()))
                 drawBannerDetailed(c, cx + 14f, by - 20f, faction)
+                drawUpgradeTrim(c, cx, by, 23f, 11.5f, by - 28f, level, faction)
             }
             BuildingType.SIEGE_WORKSHOP -> {
+                if (level >= 2) drawStonePlinth(c, cx, by + 3f, 26.5f, 13.4f, 3.0f, seed = s)
                 drawIsoBoxDetailed(c, cx, by + 2f, 26f, 13f, 18f, 0xFF705B4A.toInt(), 0xFF524236.toInt(), 0xFF382C23.toInt(), texturedWood = true, seed = s)
                 drawPitchedRoof(c, cx, by - 16f, 26f, 13f, 12f, 0xFF47362A.toInt(), 4)
                 drawArchedDoor(c, cx - 5f, by + 6f, 12f, 12f)
                 drawGlowWindow(c, cx + 12f, by - 6f, 4f, 4.5f)
                 drawBannerDetailed(c, cx + 14f, by - 20f, faction)
+                drawUpgradeTrim(c, cx, by, 25f, 12.5f, by - 28f, level, faction)
             }
         }
         return bmp.asImageBitmap()

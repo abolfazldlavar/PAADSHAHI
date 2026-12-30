@@ -226,13 +226,26 @@ enum class GameSpeed(val multiplier: Float, val labelFa: String) {
     FAST(2f, "۲×"),
 }
 
+enum class FormationType(val titleFa: String) {
+    LINE("خطی"),
+    SQUARE("مربعی"),
+    WEDGE("مثلثی"),
+    COLUMN("ستونی"),
+}
+
+enum class TacticalOrderMode {
+    NONE,
+    ATTACK,
+    PATROL,
+}
+
 enum class TaxLevel(val titleFa: String, val goldPerPop: Int, val happinessDelta: Int) {
-    BRIBE("بخشش مالیات", -2, 16),
+    BRIBE("بخشش مالیات", -3, 16),
     NONE("بدون مالیات", 0, 10),
     LOW("کم", 1, 4),
-    NORMAL("عادی", 2, -2),
-    HIGH("سنگین", 4, -10),
-    BRUTAL("ظالمانه", 6, -20),
+    NORMAL("عادی", 1, -3),
+    HIGH("سنگین", 2, -12),
+    BRUTAL("ظالمانه", 4, -22),
 }
 
 enum class RationLevel(val titleFa: String, val foodMultiplier: Float, val happinessDelta: Int) {
@@ -273,6 +286,7 @@ data class BuildingEntity(
     val fortUpgradeLevel: Int = 0,
     val treasuryUpgradeLevel: Int = 0,
     val hallUpgradeLevel: Int = 0,
+    val isOpen: Boolean = true,
 ) {
     val isComplete: Boolean get() = buildProgress >= 1f
 }
@@ -301,6 +315,8 @@ data class UnitEntity(
     val carryingWeapon: String? = null,
     val carryingAmount: Int = 0,
     val workTargetTile: GridPoint? = null,
+    val patrolOrigin: GridPoint? = null,
+    val patrolTarget: GridPoint? = null,
 )
 
 data class AnimalEntity(
@@ -339,6 +355,15 @@ data class FloatingText(
     val life: Float,
     val maxLife: Float,
     val isPositive: Boolean = true,
+)
+
+data class FallingTreeAnim(
+    val id: Int,
+    val x: Int,
+    val y: Int,
+    val variant: Int,
+    val progress: Float,
+    val fallRight: Boolean,
 )
 
 data class GridPoint(val x: Int, val y: Int)

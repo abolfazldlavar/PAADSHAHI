@@ -97,7 +97,7 @@ object EconomySystem {
                 val amt = ((if (adj) 10 else 5) * lvlMult * ecoBonus).toInt()
                 ProductionOutput(BuildingType.STOCKPILE, "قیر", amt, resource = ResourceType.PITCH)
             }
-            BuildingType.CHARCOAL -> ProductionOutput(BuildingType.STOCKPILE, "طلا", (6 * lvlMult).toInt(), resource = ResourceType.GOLD)
+            BuildingType.CHARCOAL -> ProductionOutput(BuildingType.STOCKPILE, "طلا", (3 * lvlMult).toInt().coerceAtLeast(1), resource = ResourceType.GOLD)
             BuildingType.TANNERY -> ProductionOutput(BuildingType.STOCKPILE, "چرم", (5 * lvlMult).toInt(), resource = ResourceType.LEATHER)
             BuildingType.FARM -> {
                 val onFertile = tiles.getOrNull(b.y)?.getOrNull(b.x)?.terrain == TerrainType.FERTILE
@@ -201,7 +201,7 @@ object EconomySystem {
                     stock = stock.add(ResourceType.PITCH, amt, storageCap)
                 }
                 BuildingType.CHARCOAL -> {
-                    stock = stock.add(ResourceType.GOLD, (6 * lvlMult).toInt(), Int.MAX_VALUE)
+                    stock = stock.add(ResourceType.GOLD, (3 * lvlMult).toInt().coerceAtLeast(1), Int.MAX_VALUE)
                 }
                 BuildingType.TANNERY -> {
                     stock = stock.add(ResourceType.LEATHER, (5 * lvlMult).toInt(), storageCap)
@@ -271,7 +271,7 @@ object EconomySystem {
                 }
                 BuildingType.MARKET -> {
                     artisansCount += spec.workersRequired
-                    val tradeGold = (12 * lvlMult * ecoBonus).toInt()
+                    val tradeGold = (5 * lvlMult * ecoBonus).toInt().coerceAtLeast(2)
                     stock = stock.add(ResourceType.GOLD, tradeGold, Int.MAX_VALUE)
                 }
                 BuildingType.BLACKSMITH -> {
@@ -320,8 +320,8 @@ object EconomySystem {
         }
         val foodFed = remaining == 0
 
-        // Tax or Bribe gold change
-        val taxIncome = (stats.population * stats.taxLevel.goldPerPop * 0.6f).toInt()
+        // Tax or Bribe gold change (harder economy: tighter royal treasury income)
+        val taxIncome = (stats.population * stats.taxLevel.goldPerPop * 0.38f).toInt()
         stock = stock.add(ResourceType.GOLD, taxIncome, Int.MAX_VALUE)
 
         // Popularity (Stronghold 2 formula)
@@ -395,7 +395,7 @@ object EconomySystem {
     fun sellResource(stock: ResourceStock, type: ResourceType, amount: Int): ResourceStock? {
         if (type == ResourceType.GOLD) return null
         if (stock.get(type) < amount) return null
-        val earned = type.baseSellPrice * amount
+        val earned = (type.baseSellPrice * amount * 0.72f).toInt().coerceAtLeast(1)
         return stock.add(type, -amount, Int.MAX_VALUE).add(ResourceType.GOLD, earned, Int.MAX_VALUE)
     }
 
