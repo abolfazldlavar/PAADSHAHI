@@ -101,6 +101,15 @@ fun OnlineHubDialog(
     }
     var authBusy by remember { mutableStateOf(false) }
     var authErrorFa by remember { mutableStateOf<String?>(null) }
+    var skipAutoSignIn by remember { mutableStateOf(false) }
+
+    LaunchedEffect(onlineConfigured, currentUser, skipAutoSignIn) {
+        if (onlineConfigured && currentUser == null && !skipAutoSignIn) {
+            authBusy = true
+            attemptSilentGoogleSignIn(context)
+            authBusy = false
+        }
+    }
 
     DisposableEffect(onlineConfigured) {
         if (!onlineConfigured) {
@@ -145,6 +154,7 @@ fun OnlineHubDialog(
                         if (currentUser != null) {
                             IconButton(
                                 onClick = {
+                                    skipAutoSignIn = true
                                     scope.launch { signOutGoogleSafely(context) }
                                 },
                                 modifier = Modifier.testTag("online_sign_out_button"),
@@ -306,6 +316,7 @@ private fun AuthenticatedOnlineContent(
                     var kingdomName by remember(myProfile?.kingdomName) {
                         mutableStateOf(myProfile?.kingdomName ?: "پادشاهی من")
                     }
+                    var pendingRestoreSlot by remember { mutableStateOf<Pair<Int, KingdomSaveDto>?>(null) }
 
                     Surface(
                         color = ObsidianWood.copy(alpha = 0.72f),
@@ -427,8 +438,12 @@ private fun AuthenticatedOnlineContent(
                                         val raw = existing?.payloadJson ?: return@OutlinedButton
                                         val parsed = runCatching { saveAdapter.fromJson(raw) }.getOrNull()
                                         if (parsed != null) {
-                                            onImportCloudSave(parsed)
-                                            statusFa = "ذخیره ابری اسلات $slot بارگذاری شد."
+                                            if (gameState.hasActiveMatch) {
+                                                pendingRestoreSlot = slot to parsed
+                                            } else {
+                                                onImportCloudSave(parsed)
+                                                statusFa = "ذخیره ابری اسلات $slot بارگذاری شد."
+                                            }
                                         } else {
                                             statusFa = "خواندن فایل ذخیره ابری ناموفق بود."
                                         }
@@ -436,6 +451,38 @@ private fun AuthenticatedOnlineContent(
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("cloud_download_$slot"),
                                 ) {
                                     Icon(Icons.Filled.CloudDownload, contentDescription = "دانلود", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    pendingRestoreSlot?.let { (slotNum, dto) ->
+                        Surface(
+                            color = ObsidianWood,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, BrightGold),
+                            modifier = Modifier.fillMaxWidth().testTag("cloud_restore_confirm_card"),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "آیا مطمئن هستید که ذخیره ابری اسلات $slotNum (روز ${dto.dayNumber}) جایگزین بازی فعلی (روز ${gameState.stats.dayNumber}) شود؟",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ParchmentCream,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { pendingRestoreSlot = null },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    ) { Text("انصراف") }
+                                    Button(
+                                        onClick = {
+                                            onImportCloudSave(dto)
+                                            pendingRestoreSlot = null
+                                            statusFa = "ذخیره ابری اسلات $slotNum جایگزین بازی فعلی شد."
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = RoyalGold, contentColor = ObsidianWood),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("cloud_restore_confirm_button"),
+                                    ) { Text("تأیید بازیابی", fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }

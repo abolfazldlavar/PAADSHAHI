@@ -45,6 +45,7 @@ import com.example.ui.theme.ParchmentCream
 import com.example.ui.theme.ParchmentMuted
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.StoneBorder
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
@@ -88,6 +89,43 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/**
+ * Attempts silent sign-in for a previously authorized Google account using `GetGoogleIdOption`
+ * in its own single-option `GetCredentialRequest`. Returns the Firebase UID on success, or null
+ * silently if unavailable or no authorized account is cached.
+ */
+suspend fun attemptSilentGoogleSignIn(context: Context): String? {
+    val activity = context.findActivity() ?: return null
+    val appInitialized = runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+    val serverClientId = resolveGoogleWebClientId(context)
+    if (!appInitialized || serverClientId == null) return null
+    return try {
+        val credentialManager = CredentialManager.create(context)
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(true)
+            .setServerClientId(serverClientId)
+            .setAutoSelectEnabled(true)
+            .build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+        val result = credentialManager.getCredential(activity, request)
+        val cred = result.credential
+        if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            val authCred = GoogleAuthProvider.getCredential(idToken, null)
+            Firebase.auth.signInWithCredential(authCred).await().user?.uid
+        } else {
+            null
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.d(TAG_ONLINE_AUTH, "Silent Google Sign-In skipped: ${e.javaClass.simpleName}")
+        null
+    }
+}
+
 suspend fun signInWithGoogleCredentialManager(context: Context): Result<String> {
     val activity = context.findActivity()
         ?: return Result.failure(IllegalStateException("صفحه فعال برای ورود با گوگل یافت نشد."))
@@ -123,7 +161,11 @@ suspend fun signInWithGoogleCredentialManager(context: Context): Result<String> 
         } else {
             Result.failure(IllegalStateException("نوع اعتبارنامه دریافتی پشتیبانی نمی‌شود."))
         }
-    } catch (_: GetCredentialCancellationException) {
+    } catch (e: GetCredentialCancellationException) {
+        Log.w(
+            TAG_ONLINE_AUTH,
+            "Interactive Google Sign-In cancelled (also verify registered SHA-1/SHA-256 certificate hash if unexpected): ${e.localizedMessage ?: "cancelled"}",
+        )
         Result.failure(IllegalStateException("ورود با گوگل لغو شد."))
     } catch (e: CancellationException) {
         throw e
