@@ -82,10 +82,16 @@ object CombatSystem {
                 val dy = ty - u.y
                 val dist = hypot(dx, dy)
                 val step = spec.moveSpeed * dt
-                u = if (dist <= step + 0.05f) {
+                val nextX = if (dist <= step + 0.05f) tx else u.x + (dx / dist) * step
+                val nextY = if (dist <= step + 0.05f) ty else u.y + (dy / dist) * step
+                val ntx = nextX.toInt().coerceIn(0, tiles.size - 1)
+                val nty = nextY.toInt().coerceIn(0, tiles.size - 1)
+                u = if (tiles[nty][ntx].terrain == com.example.kingdom.core.TerrainType.PITCH_MARSH) {
+                    u.copy(path = emptyList(), animPhase = u.animPhase + dt * 1.8f)
+                } else if (dist <= step + 0.05f) {
                     u.copy(x = tx, y = ty, path = u.path.drop(1), facingLeft = dx < 0f, animPhase = u.animPhase + dt * 7f)
                 } else {
-                    u.copy(x = u.x + (dx / dist) * step, y = u.y + (dy / dist) * step, facingLeft = dx < 0f, animPhase = u.animPhase + dt * 7f)
+                    u.copy(x = nextX, y = nextY, facingLeft = dx < 0f, animPhase = u.animPhase + dt * 7f)
                 }
             } else {
                 u = u.copy(animPhase = u.animPhase + dt * 1.8f)

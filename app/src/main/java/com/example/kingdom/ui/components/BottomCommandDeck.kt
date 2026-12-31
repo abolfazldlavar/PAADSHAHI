@@ -53,6 +53,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -727,134 +728,158 @@ fun TacticalCommandBar(
 ) {
     Surface(
         modifier = modifier
-            .widthIn(max = 560.dp)
+            .widthIn(max = 580.dp)
             .testTag("tactical_command_bar"),
-        shape = RoundedCornerShape(12.dp),
-        color = WalnutSurface.copy(alpha = 0.96f),
-        border = BorderStroke(1.5.dp, BrightGold),
-        tonalElevation = 10.dp,
+        shape = RoundedCornerShape(10.dp),
+        color = WalnutSurface.copy(alpha = 0.94f),
+        border = BorderStroke(1.25.dp, BrightGold.copy(alpha = 0.9f)),
+        tonalElevation = 8.dp,
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = RoyalGold.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.7f)),
-                ) {
-                    Text(
-                        text = "$selectedCount سرباز",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = BrightGold,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    )
-                }
-
-                Button(
-                    onClick = onAttack,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (commandMode == TacticalOrderMode.ATTACK) BrightGold else CrimsonBanner,
-                        contentColor = if (commandMode == TacticalOrderMode.ATTACK) ObsidianWood else ParchmentCream,
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("tactical_attack_button"),
-                ) {
-                    Icon(Icons.Filled.GpsFixed, contentDescription = "حمله", modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("حمله", fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-
-                Button(
-                    onClick = onRetreat,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF3A5F80),
-                        contentColor = ParchmentCream,
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("tactical_retreat_button"),
-                ) {
-                    Icon(Icons.Filled.Shield, contentDescription = "عقب‌نشینی", modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("عقب‌نشینی", fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-
-                Button(
-                    onClick = onPatrol,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (commandMode == TacticalOrderMode.PATROL) BrightGold else Color(0xFF476B3C),
-                        contentColor = if (commandMode == TacticalOrderMode.PATROL) ObsidianWood else ParchmentCream,
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("tactical_patrol_button"),
-                ) {
-                    Icon(Icons.Filled.Route, contentDescription = "گشت‌زنی", modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("گشت‌زنی", fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-
-                OutlinedButton(
-                    onClick = onDeselect,
-                    border = BorderStroke(1.dp, AlertRed),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("tactical_deselect_button"),
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "لغو انتخاب", modifier = Modifier.size(16.dp))
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Compact selected unit counter badge
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = RoyalGold.copy(alpha = 0.22f),
+                border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.65f)),
             ) {
                 Text(
-                    text = "آرایش:",
+                    text = "$selectedCount",
                     style = MaterialTheme.typography.labelMedium,
-                    color = ParchmentMuted,
+                    color = BrightGold,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                 )
-                for (fmt in FormationType.entries) {
-                    val active = fmt == selectedFormation
-                    Surface(
-                        onClick = { onSelectFormation(fmt) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (active) RoyalGold else ObsidianWood.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, if (active) BrightGold else StoneBorder),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("formation_${fmt.name.lowercase()}"),
+            }
+
+            // Primary troop order pills (compact 32.dp visual height inside 48.dp touch target)
+            CompactOrderPill(
+                label = "حمله",
+                icon = Icons.Filled.GpsFixed,
+                containerColor = if (commandMode == TacticalOrderMode.ATTACK) BrightGold else CrimsonBanner,
+                contentColor = if (commandMode == TacticalOrderMode.ATTACK) ObsidianWood else ParchmentCream,
+                borderColor = if (commandMode == TacticalOrderMode.ATTACK) ParchmentCream else BrightGold.copy(alpha = 0.55f),
+                testTag = "tactical_attack_button",
+                onClick = onAttack,
+            )
+            CompactOrderPill(
+                label = "عقب‌نشینی",
+                icon = Icons.Filled.Shield,
+                containerColor = Color(0xFF3A5F80),
+                contentColor = ParchmentCream,
+                borderColor = Color(0xFF7CA7CC).copy(alpha = 0.6f),
+                testTag = "tactical_retreat_button",
+                onClick = onRetreat,
+            )
+            CompactOrderPill(
+                label = "گشت‌زنی",
+                icon = Icons.Filled.Route,
+                containerColor = if (commandMode == TacticalOrderMode.PATROL) BrightGold else Color(0xFF3E6134),
+                contentColor = if (commandMode == TacticalOrderMode.PATROL) ObsidianWood else ParchmentCream,
+                borderColor = if (commandMode == TacticalOrderMode.PATROL) ParchmentCream else Color(0xFF78B064).copy(alpha = 0.6f),
+                testTag = "tactical_patrol_button",
+                onClick = onPatrol,
+            )
+
+            // Subtle gold divider between orders and formations
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 2.dp)
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(BrightGold.copy(alpha = 0.35f)),
+            )
+
+            for (fmt in FormationType.entries) {
+                val active = fmt == selectedFormation
+                Surface(
+                    onClick = { onSelectFormation(fmt) },
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (active) RoyalGold else ObsidianWood.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, if (active) BrightGold else StoneBorder.copy(alpha = 0.8f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(32.dp)
+                        .testTag("formation_${fmt.name.lowercase()}"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 7.dp),
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        ) {
-                            Text(
-                                text = fmt.titleFa,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) ObsidianWood else ParchmentCream,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = fmt.titleFa,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) ObsidianWood else ParchmentCream,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
+
+            // Compact deselect button
+            Surface(
+                onClick = onDeselect,
+                shape = RoundedCornerShape(6.dp),
+                color = ObsidianWood.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.85f)),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .testTag("tactical_deselect_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "لغو انتخاب",
+                        tint = AlertRed,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactOrderPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    borderColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(6.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .height(32.dp)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(14.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
         }
     }
 }

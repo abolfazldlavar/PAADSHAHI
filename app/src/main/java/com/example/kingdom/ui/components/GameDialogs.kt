@@ -147,7 +147,6 @@ fun PauseDialog(
     onOpenHelp: () -> Unit,
     onReturnMenu: () -> Unit,
     onOpenStore: () -> Unit = {},
-    onOpenGallery: () -> Unit = {},
     showAdBanner: Boolean = false,
 ) {
     KingdomDialogFrame(title = "منوی توقف", onDismiss = onResume) {
@@ -174,9 +173,6 @@ fun PauseDialog(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onOpenGallery, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pause_gallery_button")) {
-                Text("نگارخانه", maxLines = 1)
-            }
             OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text("تنظیمات")
             }

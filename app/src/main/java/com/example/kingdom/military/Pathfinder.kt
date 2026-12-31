@@ -95,6 +95,14 @@ object Pathfinder {
                 if (!isWalkable(nx, ny, tiles, blocked)) continue
                 val nKey = pack(nx, ny)
                 val nextIsWall = nKey in climbableWalls
+                // Prevent diagonal corner-cutting across tar marshes
+                if (d.x != 0 && d.y != 0) {
+                    val adjX = tiles[current.point.y][nx].terrain
+                    val adjY = tiles[ny][current.point.x].terrain
+                    if (adjX == com.example.kingdom.core.TerrainType.PITCH_MARSH ||
+                        adjY == com.example.kingdom.core.TerrainType.PITCH_MARSH
+                    ) continue
+                }
                 // Prevent stepping directly from ground onto wall/tower unless crossing a staircase
                 if (allowWallClimb && curIsWall != nextIsWall) {
                     val curIsStairs = isStairsAt(buildings, faction, current.point.x, current.point.y)

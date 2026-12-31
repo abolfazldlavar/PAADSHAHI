@@ -559,4 +559,89 @@ class KingdomSystemsTest {
             assertTrue("animal variant in 0..2", av in 0..2)
         }
     }
+
+    @Test
+    fun pitchMarshIsUnwalkableAndPathfinderRoutesAroundIt() {
+        org.junit.Assert.assertFalse("PITCH_MARSH must not be walkable", TerrainType.PITCH_MARSH.walkable)
+        val size = GameConstants.MAP_SIZE
+        val tiles = Array(size) { y ->
+            Array(size) { x ->
+                com.example.kingdom.core.TileData(x = x, y = y, terrain = TerrainType.GRASS)
+            }
+        }
+        // Place a vertical tar marsh barrier from y=8..14 at x=10
+        for (y in 8..14) {
+            tiles[y][10] = tiles[y][10].copy(terrain = TerrainType.PITCH_MARSH)
+        }
+        val path = Pathfinder.findPath(
+            start = GridPoint(7, 11),
+            goal = GridPoint(13, 11),
+            tiles = tiles,
+            buildings = emptyList(),
+            faction = Faction.PLAYER,
+            maxExpansions = 1000,
+        )
+        assertTrue("Pathfinder should find a detour around tar marsh", path.isNotEmpty())
+        assertEquals(GridPoint(13, 11), path.last())
+        assertTrue(
+            "No step in path may enter PITCH_MARSH",
+            path.none { pt -> tiles[pt.y][pt.x].terrain == TerrainType.PITCH_MARSH },
+        )
+    }
+
+    @Test
+    fun wildlifeSteersAroundPitchMarshAndRescuesStrandedAnimal() {
+        val size = GameConstants.MAP_SIZE
+        val tiles = Array(size) { y ->
+            Array(size) { x ->
+                com.example.kingdom.core.TileData(x = x, y = y, terrain = TerrainType.GRASS)
+            }
+        }
+        tiles[10][10] = tiles[10][10].copy(terrain = TerrainType.PITCH_MARSH)
+        val approachingDeer = com.example.kingdom.core.AnimalEntity(
+            id = 1,
+            type = com.example.kingdom.core.AnimalType.DEER,
+            x = 9.8f,
+            y = 10.5f,
+            targetX = 12.5f,
+            targetY = 10.5f,
+            speed = 2.0f,
+        )
+        val strandedSheep = com.example.kingdom.core.AnimalEntity(
+            id = 2,
+            type = com.example.kingdom.core.AnimalType.SHEEP,
+            x = 10.5f,
+            y = 10.5f,
+            targetX = 10.5f,
+            targetY = 10.5f,
+            speed = 1.0f,
+        )
+        val updated = com.example.kingdom.ai.KingdomAi.updateWildlife(0.3f, listOf(approachingDeer, strandedSheep), tiles)
+        val deerAfter = updated.first { it.id == 1 }
+        val sheepAfter = updated.first { it.id == 2 }
+        org.junit.Assert.assertNotEquals(
+            "Approaching deer must not step onto PITCH_MARSH",
+            TerrainType.PITCH_MARSH,
+            tiles[deerAfter.y.toInt()][deerAfter.x.toInt()].terrain,
+        )
+        org.junit.Assert.assertNotEquals(
+            "Stranded sheep must be rescued off PITCH_MARSH",
+            TerrainType.PITCH_MARSH,
+            tiles[sheepAfter.y.toInt()][sheepAfter.x.toInt()].terrain,
+        )
+    }
+
+    @Test
+    fun quarterStepCoversAllFourCardinalDirectionsAcross360Degrees() {
+        assertEquals(0, IsometricMath.quarterStep(0f))
+        assertEquals(0, IsometricMath.quarterStep(359f))
+        assertEquals(0, IsometricMath.quarterStep(-40f))
+        assertEquals(1, IsometricMath.quarterStep(90f))
+        assertEquals(1, IsometricMath.quarterStep(46f))
+        assertEquals(2, IsometricMath.quarterStep(180f))
+        assertEquals(2, IsometricMath.quarterStep(220f))
+        assertEquals(3, IsometricMath.quarterStep(270f))
+        assertEquals(3, IsometricMath.quarterStep(-90f))
+        assertEquals(0, IsometricMath.quarterStep(360f))
+    }
 }

@@ -55,7 +55,7 @@ enum class TerrainType(val titleFa: String, val walkable: Boolean, val buildable
     FOREST("جنگل", true, false),
     STONE_DEPOSIT("رگه سنگ", false, false),
     IRON_DEPOSIT("رگه آهن", false, false),
-    PITCH_MARSH("باتلاق قیر", true, false),
+    PITCH_MARSH("باتلاق قیر", false, false),
     WATER("رودخانه", false, false),
     LAKE("دریاچه", false, false),
     WATERFALL("آبشار", false, false),

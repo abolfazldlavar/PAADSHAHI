@@ -162,22 +162,55 @@ object KingdomAi {
             val dy = a.targetY - a.y
             val dist = hypot(dx, dy)
             val newPhase = a.animPhase + dt * (if (a.type == AnimalType.BIRD) 9f else 5f)
+            val curX = a.x.toInt().coerceIn(0, size - 1)
+            val curY = a.y.toInt().coerceIn(0, size - 1)
+            // Rescue land animals accidentally stranded on a tar marsh or unwalkable tile (e.g. old saves)
+            if (a.type != AnimalType.FISH && a.type != AnimalType.BIRD && !tiles[curY][curX].terrain.walkable) {
+                var rescue: Pair<Int, Int>? = null
+                outer@ for (r in 1..4) {
+                    for (oy in -r..r) for (ox in -r..r) {
+                        val rx = curX + ox
+                        val ry = curY + oy
+                        if (rx in 1 until size - 1 && ry in 1 until size - 1 && tiles[ry][rx].terrain.walkable) {
+                            rescue = rx to ry
+                            break@outer
+                        }
+                    }
+                }
+                if (rescue != null) {
+                    return@map a.copy(
+                        x = rescue.first + 0.5f,
+                        y = rescue.second + 0.5f,
+                        targetX = rescue.first + 0.5f,
+                        targetY = rescue.second + 0.5f,
+                        waitTimer = 0.6f,
+                        animPhase = newPhase,
+                    )
+                }
+            }
             if (dist < 0.25f) {
                 if (a.waitTimer > 0f && a.type != AnimalType.BIRD) {
                     return@map a.copy(waitTimer = a.waitTimer - dt, animPhase = newPhase)
                 }
-                // Pick next valid wandering destination matching animal habitat
-                val nx = (a.x + rng.nextInt(-4, 5)).toInt().coerceIn(3, size - 4)
-                val ny = (a.y + rng.nextInt(-4, 5)).toInt().coerceIn(3, size - 4)
-                val valid = when (a.type) {
-                    AnimalType.FISH -> tiles[ny][nx].terrain == TerrainType.LAKE || tiles[ny][nx].terrain == TerrainType.WATER
-                    AnimalType.BIRD -> true
-                    else -> tiles[ny][nx].terrain.walkable
+                // Pick next valid wandering destination matching animal habitat with clear line-of-walk
+                var chosen: Pair<Int, Int>? = null
+                for (attempt in 0 until 6) {
+                    val nx = (a.x + rng.nextInt(-4, 5)).toInt().coerceIn(3, size - 4)
+                    val ny = (a.y + rng.nextInt(-4, 5)).toInt().coerceIn(3, size - 4)
+                    val valid = when (a.type) {
+                        AnimalType.FISH -> tiles[ny][nx].terrain == TerrainType.LAKE || tiles[ny][nx].terrain == TerrainType.WATER
+                        AnimalType.BIRD -> true
+                        else -> tiles[ny][nx].terrain.walkable && !lineCrossesBlockedTerrain(a.x, a.y, nx + 0.5f, ny + 0.5f, tiles)
+                    }
+                    if (valid) {
+                        chosen = nx to ny
+                        break
+                    }
                 }
-                if (valid) {
+                if (chosen != null) {
                     a.copy(
-                        targetX = nx + 0.5f,
-                        targetY = ny + 0.5f,
+                        targetX = chosen.first + 0.5f,
+                        targetY = chosen.second + 0.5f,
                         waitTimer = if (a.type == AnimalType.BIRD) 0f else rng.nextFloat() * 2.5f,
                         animPhase = newPhase,
                     )
@@ -186,14 +219,50 @@ object KingdomAi {
                 }
             } else {
                 val step = a.speed * dt
-                a.copy(
-                    x = a.x + (dx / dist) * step,
-                    y = a.y + (dy / dist) * step,
-                    facingLeft = dx < 0f,
-                    animPhase = newPhase,
-                )
+                val nextX = a.x + (dx / dist) * step
+                val nextY = a.y + (dy / dist) * step
+                val ntx = nextX.toInt().coerceIn(0, size - 1)
+                val nty = nextY.toInt().coerceIn(0, size - 1)
+                val stepOk = when (a.type) {
+                    AnimalType.FISH -> tiles[nty][ntx].terrain == TerrainType.LAKE || tiles[nty][ntx].terrain == TerrainType.WATER
+                    AnimalType.BIRD -> true
+                    else -> tiles[nty][ntx].terrain.walkable
+                }
+                if (!stepOk) {
+                    a.copy(
+                        targetX = a.x,
+                        targetY = a.y,
+                        waitTimer = 0.35f,
+                        animPhase = newPhase,
+                    )
+                } else {
+                    a.copy(
+                        x = nextX,
+                        y = nextY,
+                        facingLeft = dx < 0f,
+                        animPhase = newPhase,
+                    )
+                }
             }
         }
+    }
+
+    private fun lineCrossesBlockedTerrain(
+        x0: Float,
+        y0: Float,
+        x1: Float,
+        y1: Float,
+        tiles: Array<Array<TileData>>,
+    ): Boolean {
+        val steps = (hypot(x1 - x0, y1 - y0) * 3f).toInt().coerceAtLeast(1)
+        val size = tiles.size
+        for (i in 1..steps) {
+            val t = i.toFloat() / steps
+            val tx = (x0 + (x1 - x0) * t).toInt().coerceIn(0, size - 1)
+            val ty = (y0 + (y1 - y0) * t).toInt().coerceIn(0, size - 1)
+            if (!tiles[ty][tx].terrain.walkable) return true
+        }
+        return false
     }
 
     /**

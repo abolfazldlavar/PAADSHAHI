@@ -60,7 +60,6 @@ import com.example.kingdom.ui.components.PauseDialog
 import com.example.kingdom.ui.components.QuestsDialog
 import com.example.kingdom.ui.components.ResourceBar
 import com.example.kingdom.ui.components.SaveSlotsDialog
-import com.example.kingdom.ui.components.RoyalGalleryDialog
 import com.example.kingdom.ui.components.SettingsDialog
 import com.example.kingdom.ui.components.StockpileDialog
 import com.example.kingdom.ui.components.StoreDialog
@@ -182,7 +181,7 @@ fun GameScreen(
                         onClose = viewModel::toggleRotateBar,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(bottom = if (state.selectedUnitIds.isNotEmpty()) 118.dp else 6.dp),
+                            .padding(bottom = if (state.selectedUnitIds.isNotEmpty()) 66.dp else 6.dp),
                     )
                 }
 
@@ -403,7 +402,6 @@ fun GameScreen(
                 onOpenHelp = { viewModel.setPanel(ActivePanel.HELP) },
                 onReturnMenu = viewModel::returnToMenu,
                 onOpenStore = { viewModel.setPanel(ActivePanel.STORE) },
-                onOpenGallery = { viewModel.setPanel(ActivePanel.GALLERY) },
                 showAdBanner = !storeState.adsRemoved,
             )
             ActivePanel.LEDGER -> LedgerDialog(
@@ -452,15 +450,6 @@ fun GameScreen(
                 onClaimVault = viewModel::claimVaultRewards,
                 onDismiss = viewModel::closePanel,
             )
-            ActivePanel.GALLERY -> {
-                val track = viewModel.selectedMusicTrack.collectAsStateWithLifecycle().value
-                RoyalGalleryDialog(
-                    selectedMusicTrack = track,
-                    activeMusicTrack = viewModel.activeMusicTrack(),
-                    onSelectMusicTrack = viewModel::selectMusicTrack,
-                    onDismiss = viewModel::closePanel,
-                )
-            }
             ActivePanel.HELP -> HelpDialog(onDismiss = viewModel::closePanel)
             ActivePanel.ADVISOR -> AdvisorDialog(
                 state = state,

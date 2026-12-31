@@ -587,83 +587,89 @@ internal object SpriteRenderPrimitives {
      * Rich multi-layered highland pine/cypress tree with fuller silhouette, bough shadows & sunlit needle tips.
      */
     fun drawPineTreeDetailed(c: Canvas, cx: Float, baseY: Float, s: Float) {
-        drawGroundShadow(c, cx + 1.8f * s, baseY + 1.4f * s, 11.2f * s, 4.9f * s, 96)
+        drawGroundShadow(c, cx + 2.0f * s, baseY + 1.5f * s, 12.2f * s, 5.4f * s, 118)
         val p = fillPaint()
-        // Sculpted flared bark trunk
+        // Sculpted flared dark bark trunk with deeper furrow shadow
         val trunk = Path().apply {
-            moveTo(cx - 2.4f * s, baseY + 1.8f * s)
-            cubicTo(cx - 1.5f * s, baseY - 2.5f * s, cx - 1.6f * s, baseY - 6f * s, cx - 1.3f * s, baseY - 8.5f * s)
-            lineTo(cx + 1.3f * s, baseY - 8.5f * s)
-            cubicTo(cx + 1.6f * s, baseY - 6f * s, cx + 1.5f * s, baseY - 2.5f * s, cx + 2.4f * s, baseY + 1.8f * s)
+            moveTo(cx - 2.6f * s, baseY + 2.0f * s)
+            cubicTo(cx - 1.6f * s, baseY - 2.5f * s, cx - 1.7f * s, baseY - 6f * s, cx - 1.35f * s, baseY - 9.0f * s)
+            lineTo(cx + 1.35f * s, baseY - 9.0f * s)
+            cubicTo(cx + 1.7f * s, baseY - 6f * s, cx + 1.6f * s, baseY - 2.5f * s, cx + 2.6f * s, baseY + 2.0f * s)
             close()
         }
-        p.shader = LinearGradient(cx - 2.4f * s, baseY, cx + 2.4f * s, baseY, 0xFF7B4E2A.toInt(), 0xFF3A2212.toInt(), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(cx - 2.6f * s, baseY, cx + 2.6f * s, baseY, 0xFF6B4121.toInt(), 0xFF2B180B.toInt(), Shader.TileMode.CLAMP)
         c.drawPath(trunk, p)
+        c.drawLine(cx - 0.5f * s, baseY + 1.4f * s, cx - 0.3f * s, baseY - 8.2f * s, strokePaint(0.55f * s, 0x881B0F06.toInt()))
 
-        // Five lush drooping evergreen bough tiers (broader, taller, organic curved rims)
+        // Five lush deep-emerald drooping evergreen bough tiers with rich sunlit-vs-shadow contrast
         for (tier in 0..4) {
-            val ty = baseY - (6.8f + tier * 4.8f) * s
-            val tw = (13.2f - tier * 2.15f) * s
-            val th = (9.6f - tier * 0.65f) * s
+            val ty = baseY - (6.8f + tier * 4.85f) * s
+            val tw = (13.6f - tier * 2.15f) * s
+            val th = (9.8f - tier * 0.65f) * s
             val lPath = Path().apply {
-                moveTo(cx - tw, ty + 4.4f * s)
-                quadTo(cx - tw * 0.48f, ty + 0.6f * s, cx, ty - th)
-                lineTo(cx, ty + 6.4f * s)
-                quadTo(cx - tw * 0.5f, ty + 5.8f * s, cx - tw, ty + 4.4f * s)
+                moveTo(cx - tw, ty + 4.6f * s)
+                quadTo(cx - tw * 0.46f, ty + 0.5f * s, cx, ty - th)
+                lineTo(cx, ty + 6.6f * s)
+                quadTo(cx - tw * 0.5f, ty + 6.0f * s, cx - tw, ty + 4.6f * s)
                 close()
             }
             val rPath = Path().apply {
-                moveTo(cx + tw, ty + 4.4f * s)
-                quadTo(cx + tw * 0.48f, ty + 0.6f * s, cx, ty - th)
-                lineTo(cx, ty + 6.4f * s)
-                quadTo(cx + tw * 0.5f, ty + 5.8f * s, cx + tw, ty + 4.4f * s)
+                moveTo(cx + tw, ty + 4.6f * s)
+                quadTo(cx + tw * 0.46f, ty + 0.5f * s, cx, ty - th)
+                lineTo(cx, ty + 6.6f * s)
+                quadTo(cx + tw * 0.5f, ty + 6.0f * s, cx + tw, ty + 4.6f * s)
                 close()
             }
-            p.shader = LinearGradient(cx - tw * 0.6f, ty - th * 0.5f, cx, ty + 5f * s, 0xFF42893B.toInt(), 0xFF214F22.toInt(), Shader.TileMode.CLAMP)
+            p.shader = LinearGradient(cx - tw * 0.65f, ty - th * 0.5f, cx, ty + 5.2f * s, 0xFF34732A.toInt(), 0xFF173D18.toInt(), Shader.TileMode.CLAMP)
             c.drawPath(lPath, p)
-            overlayTexture(c, lPath, SurfaceTextures.grassShader(scale = 0.2f, variant = tier), alpha = 105, multiply = true)
-            p.shader = LinearGradient(cx, ty - th * 0.5f, cx + tw, ty + 4f * s, 0xFF265A26.toInt(), 0xFF102A14.toInt(), Shader.TileMode.CLAMP)
+            overlayTexture(c, lPath, SurfaceTextures.grassShader(scale = 0.22f, variant = tier), alpha = 128, multiply = true)
+            p.shader = LinearGradient(cx, ty - th * 0.5f, cx + tw, ty + 4.2f * s, 0xFF1B451B.toInt(), 0xFF0A1E0C.toInt(), Shader.TileMode.CLAMP)
             c.drawPath(rPath, p)
-            overlayTexture(c, rPath, SurfaceTextures.grassShader(scale = 0.2f, variant = tier + 3), alpha = 115, multiply = true)
-            c.drawLine(cx - tw * 0.88f, ty + 3.6f * s, cx, ty - th + 0.6f * s, strokePaint(0.75f * s, 0x6E8FD474))
+            overlayTexture(c, rPath, SurfaceTextures.grassShader(scale = 0.22f, variant = tier + 3), alpha = 138, multiply = true)
+            // Deep under-bough occlusion stroke separating tiers clearly
+            c.drawLine(cx - tw * 0.86f, ty + 4.4f * s, cx + tw * 0.86f, ty + 4.4f * s, strokePaint(0.75f * s, 0x72071408.toInt()))
+            // Crisp natural sunlit needle rim on left slope (not neon!)
+            c.drawLine(cx - tw * 0.88f, ty + 3.6f * s, cx, ty - th + 0.6f * s, strokePaint(0.72f * s, 0x666DB056.toInt()))
         }
     }
 
     /**
-     * Rich multi-cluster broadleaf tree (oak, autumn amber, olive/birch, apple) with flared roots & dappled canopy.
+     * Rich multi-cluster broadleaf tree (oak, autumn amber, olive/birch, apple) with flared roots & deep dappled canopy.
      */
     fun drawRoundTreeDetailed(
         c: Canvas, cx: Float, baseY: Float,
         canopyMid: Int, canopyLight: Int, trunk: Int, s: Float,
         fruitsColor: Int? = null,
     ) {
-        drawGroundShadow(c, cx + 2.2f * s, baseY + 1.4f * s, 12.6f * s, 5.6f * s, 96)
+        drawGroundShadow(c, cx + 2.4f * s, baseY + 1.6f * s, 13.6f * s, 6.0f * s, 118)
         val p = fillPaint()
-        // Sculpted trunk with root flare, branch forks & subtle bark texture
+        // Sculpted trunk with root flare, bark texture & dark furrow accent
         val trunkPath = Path().apply {
-            moveTo(cx - 3.3f * s, baseY + 2.0f * s)
-            cubicTo(cx - 2.0f * s, baseY - 4f * s, cx - 2.1f * s, baseY - 10f * s, cx - 1.8f * s, baseY - 14f * s)
-            lineTo(cx + 1.8f * s, baseY - 14f * s)
-            cubicTo(cx + 2.1f * s, baseY - 10f * s, cx + 2.0f * s, baseY - 4f * s, cx + 3.3f * s, baseY + 2.0f * s)
+            moveTo(cx - 3.6f * s, baseY + 2.2f * s)
+            cubicTo(cx - 2.1f * s, baseY - 4f * s, cx - 2.2f * s, baseY - 10f * s, cx - 1.85f * s, baseY - 14.2f * s)
+            lineTo(cx + 1.85f * s, baseY - 14.2f * s)
+            cubicTo(cx + 2.2f * s, baseY - 10f * s, cx + 2.1f * s, baseY - 4f * s, cx + 3.6f * s, baseY + 2.2f * s)
             close()
         }
-        p.shader = LinearGradient(cx - 3f * s, baseY, cx + 3f * s, baseY, adjustColor(trunk, 1.18f), adjustColor(trunk, 0.60f), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(cx - 3.2f * s, baseY, cx + 3.2f * s, baseY, adjustColor(trunk, 1.08f), adjustColor(trunk, 0.48f), Shader.TileMode.CLAMP)
         c.drawPath(trunkPath, p)
-        overlayTexture(c, trunkPath, SurfaceTextures.woodShader(scale = 0.08f, seed = cx.toInt()), alpha = 105, multiply = true)
+        overlayTexture(c, trunkPath, SurfaceTextures.woodShader(scale = 0.09f, seed = cx.toInt()), alpha = 128, multiply = true)
+        c.drawLine(cx - 0.7f * s, baseY + 1.4f * s, cx - 0.3f * s, baseY - 12.2f * s, strokePaint(0.6f * s, adjustColor(trunk, 0.38f)))
         // Exposed dark branch forks beneath canopy
-        c.drawLine(cx - 0.8f * s, baseY - 11f * s, cx - 5.2f * s, baseY - 16.5f * s, strokePaint(1.1f * s, adjustColor(trunk, 0.72f)))
-        c.drawLine(cx + 0.8f * s, baseY - 11.5f * s, cx + 5.0f * s, baseY - 16.2f * s, strokePaint(1.0f * s, adjustColor(trunk, 0.65f)))
+        c.drawLine(cx - 0.8f * s, baseY - 11f * s, cx - 5.6f * s, baseY - 16.8f * s, strokePaint(1.25f * s, adjustColor(trunk, 0.56f)))
+        c.drawLine(cx + 0.8f * s, baseY - 11.5f * s, cx + 5.4f * s, baseY - 16.5f * s, strokePaint(1.15f * s, adjustColor(trunk, 0.50f)))
+        c.drawLine(cx, baseY - 12.5f * s, cx + 0.6f * s, baseY - 17.5f * s, strokePaint(0.9f * s, adjustColor(trunk, 0.52f)))
 
-        // Dense layered organic foliage puffs (7 overlapping clusters for rich rounded crown)
-        val darkLeaf = adjustColor(canopyMid, 0.56f)
+        // Dense layered organic foliage puffs (7 overlapping clusters with deeper underside AO shadow)
+        val deepShadow = adjustColor(canopyMid, 0.46f)
         val puffs = listOf(
-            Triple(4.8f, -16.0f, 8.6f) to darkLeaf,
-            Triple(-5.8f, -15.4f, 7.8f) to adjustColor(canopyMid, 0.82f),
-            Triple(0.0f, -15.0f, 8.0f) to adjustColor(canopyMid, 0.70f),
-            Triple(0.2f, -20.0f, 9.2f) to canopyMid,
-            Triple(4.6f, -21.2f, 6.4f) to adjustColor(canopyMid, 0.90f),
-            Triple(-4.5f, -22.2f, 6.8f) to canopyLight,
-            Triple(1.6f, -24.8f, 5.6f) to adjustColor(canopyLight, 1.04f),
+            Triple(5.0f, -15.8f, 8.9f) to deepShadow,
+            Triple(-5.9f, -15.2f, 8.1f) to adjustColor(canopyMid, 0.74f),
+            Triple(0.0f, -14.8f, 8.2f) to adjustColor(canopyMid, 0.60f),
+            Triple(0.2f, -20.2f, 9.5f) to adjustColor(canopyMid, 0.92f),
+            Triple(4.8f, -21.2f, 6.6f) to adjustColor(canopyMid, 0.82f),
+            Triple(-4.6f, -22.4f, 7.0f) to adjustColor(canopyLight, 0.94f),
+            Triple(1.6f, -25.0f, 5.8f) to adjustColor(canopyLight, 0.98f),
         )
         for ((idx, pair) in puffs.withIndex()) {
             val (geom, col) = pair
@@ -671,13 +677,13 @@ internal object SpriteRenderPrimitives {
             val py = baseY + geom.second * s
             val pr = geom.third * s
             p.shader = RadialGradient(
-                px - pr * 0.32f, py - pr * 0.36f, pr * 1.15f,
-                intArrayOf(adjustColor(col, 1.20f), col, adjustColor(col, 0.68f)),
-                floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP,
+                px - pr * 0.34f, py - pr * 0.38f, pr * 1.18f,
+                intArrayOf(adjustColor(col, 1.16f), col, adjustColor(col, 0.56f)),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
             )
             c.drawCircle(px, py, pr, p)
             val puffPath = Path().apply { addCircle(px, py, pr, Path.Direction.CW) }
-            overlayTexture(c, puffPath, SurfaceTextures.grassShader(scale = 0.24f, variant = idx + cx.toInt()), alpha = 95, multiply = true)
+            overlayTexture(c, puffPath, SurfaceTextures.grassShader(scale = 0.26f, variant = idx + cx.toInt()), alpha = 118, multiply = true)
         }
         if (fruitsColor != null) {
             p.shader = null

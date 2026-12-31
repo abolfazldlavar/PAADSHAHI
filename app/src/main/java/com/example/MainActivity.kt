@@ -9,9 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,13 +18,11 @@ import com.example.kingdom.ui.AppScreen
 import com.example.kingdom.ui.GameViewModel
 import com.example.kingdom.ui.components.AboutGameDialog
 import com.example.kingdom.ui.components.HelpDialog
-import com.example.kingdom.ui.components.RoyalGalleryDialog
 import com.example.kingdom.ui.components.SaveSlotsDialog
 import com.example.kingdom.ui.components.SettingsDialog
 import com.example.kingdom.ui.components.StoreDialog
 import com.example.kingdom.ui.screens.GameScreen
 import com.example.kingdom.ui.screens.MainMenuScreen
-import com.example.kingdom.ui.showcase.VillageShowcaseScreen
 import com.example.ui.theme.KingdomTheme
 
 class MainActivity : ComponentActivity() {
@@ -43,12 +38,8 @@ class MainActivity : ComponentActivity() {
                     val settings by gameViewModel.settings.collectAsStateWithLifecycle()
                     val storeState by gameViewModel.storeState.collectAsStateWithLifecycle()
                     val saves by gameViewModel.saveSummaries.collectAsStateWithLifecycle()
-                    val selectedMusicTrack by gameViewModel.selectedMusicTrack.collectAsStateWithLifecycle()
-                    var showShowcase by remember { mutableStateOf(false) }
 
-                    if (showShowcase) {
-                        VillageShowcaseScreen(onExit = { showShowcase = false })
-                    } else when (state.screen) {
+                    when (state.screen) {
                         AppScreen.MENU -> {
                             MainMenuScreen(
                                 hasContinue = state.hasActiveMatch || saves.isNotEmpty(),
@@ -66,8 +57,6 @@ class MainActivity : ComponentActivity() {
                                 onOpenAbout = { gameViewModel.setPanel(ActivePanel.ABOUT) },
                                 onOpenHelp = { gameViewModel.setPanel(ActivePanel.HELP) },
                                 onOpenStore = { gameViewModel.setPanel(ActivePanel.STORE) },
-                                onOpenGallery = { gameViewModel.setPanel(ActivePanel.GALLERY) },
-                                onOpenShowcase = { showShowcase = true },
                                 adsRemoved = storeState.adsRemoved,
                             )
                             when (state.activePanel) {
@@ -94,12 +83,6 @@ class MainActivity : ComponentActivity() {
                                     onStartNativeBilling = gameViewModel::rememberPendingBillingIntent,
                                     onCompletePurchase = gameViewModel::completeStorePurchase,
                                     onClaimVault = gameViewModel::claimVaultRewards,
-                                    onDismiss = gameViewModel::closePanel,
-                                )
-                                ActivePanel.GALLERY -> RoyalGalleryDialog(
-                                    selectedMusicTrack = selectedMusicTrack,
-                                    activeMusicTrack = gameViewModel.activeMusicTrack(),
-                                    onSelectMusicTrack = gameViewModel::selectMusicTrack,
                                     onDismiss = gameViewModel::closePanel,
                                 )
                                 ActivePanel.ABOUT -> AboutGameDialog(onDismiss = gameViewModel::closePanel)

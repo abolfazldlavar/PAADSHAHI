@@ -1542,7 +1542,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val msg = when {
                 spec.requiredTerrain == TerrainType.STONE_DEPOSIT -> "معدن سنگ فقط روی «رگه سنگ» قابل ساخت است."
                 spec.requiredTerrain == TerrainType.IRON_DEPOSIT -> "معدن آهن فقط روی «رگه آهن» قابل ساخت است."
-                type == BuildingType.PITCH_RIG -> "استخراج قیر باید روی «مرداب قیر» یا درست کنار آن ساخته شود."
+                type == BuildingType.PITCH_RIG -> "استخراج قیر باید درست کنار «مرداب قیر» ساخته شود."
                 spec.needsWaterAdjacent -> "اسکله ماهیگیری باید درست کنار ساحل دریاچه یا رودخانه ساخته شود."
                 else -> "ساخت در این نقطه مجاز نیست (باید روی زمین قابل ساخت و نزدیک قلمرو باشد)."
             }
@@ -2396,12 +2396,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resolveWorkSite(b: BuildingEntity, tiles: Array<Array<TileData>>): GridPoint {
-        if (b.type == BuildingType.QUARRY || b.type == BuildingType.IRON_MINE) {
+        if (b.type == BuildingType.QUARRY || b.type == BuildingType.IRON_MINE || b.type == BuildingType.PITCH_RIG) {
             return GridPoint(b.x, b.y)
         }
         val targetTerrain = when (b.type) {
             BuildingType.WOODCUTTER -> TerrainType.FOREST
-            BuildingType.PITCH_RIG -> TerrainType.PITCH_MARSH
             else -> null
         } ?: return GridPoint(b.x, b.y)
 

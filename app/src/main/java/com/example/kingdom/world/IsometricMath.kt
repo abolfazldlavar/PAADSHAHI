@@ -27,6 +27,13 @@ object IsometricMath {
         return if (m < 0f) m + 360f else m
     }
 
+    /**
+     * Maps continuous 360° camera yaw angle to one of 4 cardinal building facade quadrants:
+     * 0 = Front-SE (315°..45°), 1 = Right-NE (45°..135°), 2 = Back-NW (135°..225°), 3 = Left-SW (225°..315°).
+     */
+    fun quarterStep(rotationDeg: Float): Int =
+        (((normalizeAngle(rotationDeg) + 45f) / 90f).toInt()) and 3
+
     fun gridToWorld(gx: Float, gy: Float): ScreenPoint {
         val wx = (gx - gy) * GameConstants.HALF_TILE_W
         val wy = (gx + gy) * GameConstants.HALF_TILE_H

@@ -243,6 +243,9 @@ fun WorldCanvas(
         val rad = (cam.rotationDeg * PI / 180.0).toFloat()
         val depthCX = if (cam.rotationDeg == 0f) 1f else (cos(rad) + sin(rad))
         val depthCY = if (cam.rotationDeg == 0f) 1f else (cos(rad) - sin(rad))
+        val rotStep = IsometricMath.quarterStep(cam.rotationDeg)
+        val sunDirX = cos(rad) * 12f - sin(rad) * 5f
+        val sunDirY = sin(rad) * 6f + cos(rad) * 4f
         val sortedTileKeys = ArrayList<Int>((maxXBound - minXBound + 1) * (maxYBound - minYBound + 1))
         for (ry in minYBound..maxYBound) {
             for (rx in minXBound..maxXBound) {
@@ -621,21 +624,23 @@ fun WorldCanvas(
                 }
 
                 if (bld != null && (isVisible || bld.faction == Faction.PLAYER)) {
-                    val sprite = atlas.getBuilding(bld.type, bld.faction, bld.level, bld.id and 3)
+                    val sprite = atlas.getBuilding(bld.type, bld.faction, bld.level, bld.id and 3, rotStep)
                     val isBeingMoved = bld.id == state.movingBuildingId
-                    // Soft elongated directional sun-cast shadow projecting SE beneath completed structures
+                    // Soft elongated directional sun-cast shadow orbiting in true world coordinates across 360°
                     if (bld.isComplete && !isBeingMoved) {
                         val sunStretch = if (settings.dayNightEnabled) {
                             (1.0f + kotlin.math.abs(state.stats.timeOfDay - 0.5f) * 0.9f).coerceIn(1.0f, 1.55f)
                         } else 1.15f
+                        val sdx = sunDirX * z * sunStretch
+                        val sdy = sunDirY * z * sunStretch
                         drawOval(
                             brush = Brush.radialGradient(
-                                listOf(Color(0x440D0A06), Color.Transparent),
-                                center = Offset(cx + 12f * z * sunStretch, cy + 4f * z),
+                                listOf(Color(0x480D0A06), Color.Transparent),
+                                center = Offset(cx + sdx, cy + sdy),
                                 radius = 34f * z * sunStretch,
                             ),
-                            topLeft = Offset(cx - 10f * z, cy - 10f * z),
-                            size = Size(54f * z * sunStretch, 26f * z),
+                            topLeft = Offset(cx + sdx - 26f * z * sunStretch, cy + sdy - 13f * z),
+                            size = Size(52f * z * sunStretch, 26f * z),
                         )
                     }
                     // Seamless auto-tiled walls (4-bit bitmask: straight H/V, corners, T-junctions, 4-way, endpoints, tower/gate links)
@@ -1209,7 +1214,7 @@ fun WorldCanvas(
                         )
                     }
                 } else {
-                    val ghost = atlas.getBuilding(pendingType, Faction.PLAYER)
+                    val ghost = atlas.getBuilding(pendingType, Faction.PLAYER, level = 1, variant = 0, rotStep = rotStep)
                     drawImage(
                         image = ghost,
                         dstOffset = IntOffset((hp.x - bldDrawW * 0.5f).roundToInt(), (hyPx - 52f * z).roundToInt()),
@@ -1248,7 +1253,7 @@ fun WorldCanvas(
                 val mElev = if (mFlat) 0f else sampleElevPx(hx + 0.5f, hy + 0.5f)
                 val hp = IsometricMath.gridToScreen(hx + 0.5f, hy + 0.5f, cam, w, h)
                 val hyPx = hp.y - mElev
-                val ghost = atlas.getBuilding(movingBld.type, Faction.PLAYER)
+                val ghost = atlas.getBuilding(movingBld.type, Faction.PLAYER, movingBld.level, movingBld.id and 3, rotStep)
                 drawImage(
                     image = ghost,
                     dstOffset = IntOffset((hp.x - bldDrawW * 0.5f).roundToInt(), (hyPx - 52f * z).roundToInt()),
