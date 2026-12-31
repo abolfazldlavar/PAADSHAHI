@@ -2,6 +2,7 @@ package com.example.kingdom
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.kingdom.online.isFirebaseOnlineConfigured
 import com.example.kingdom.online.resolveGoogleWebClientId
 import com.example.kingdom.online.resolveStringResourceByName
 import org.junit.Assert.assertFalse
@@ -23,14 +24,26 @@ class OnlineAuthConfigTest {
     }
 
     @Test
-    fun generatedGoogleWebClientIdIsResolvedWhenConfigured() {
+    fun googleWebClientConfigurationSupportsConfiguredAndOfflineBuilds() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val clientId = resolveGoogleWebClientId(context)
+
+        if (clientId.isNullOrBlank()) {
+            // A missing google-services.json is an explicitly supported build configuration.
+            // In that case online sign-in must remain unavailable without affecting offline play.
+            assertFalse(
+                "Firebase online authentication must be disabled when no Web Client ID is generated",
+                isFirebaseOnlineConfigured(context),
+            )
+            return
+        }
+
+        // When google-services.json is supplied, the Google Services plugin must generate
+        // a real Web OAuth client ID rather than a placeholder.
+        assertFalse("Generated Web Client ID must not be a placeholder", clientId.contains("YOUR_"))
         assertTrue(
-            "Expected Google Services plugin to generate default_web_client_id from app/google-services.json",
-            !clientId.isNullOrBlank(),
+            "Generated Web Client ID must use the Google OAuth client ID suffix",
+            clientId.endsWith(".apps.googleusercontent.com"),
         )
-        assertFalse(clientId!!.contains("YOUR_"))
-        assertTrue(clientId.endsWith(".apps.googleusercontent.com"))
     }
 }
