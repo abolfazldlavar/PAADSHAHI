@@ -53,6 +53,20 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
+      - name: Configure optional Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set +x
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "${GOOGLE_SERVICES_JSON_BASE64}" ]; then
+              printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | base64 --decode > app/google-services.json
+              echo "Decoded app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            else
+              echo "::warning::app/google-services.json is missing and GOOGLE_SERVICES_JSON_BASE64 secret is not set. Debug APK will compile with offline gameplay enabled; Google Sign-In and online features will be gracefully unavailable."
+            fi
+          fi
+
       - name: Run Unit Tests & Build Debug APK
         # Optional store keys do NOT block Debug builds when missing.
         env:
@@ -134,6 +148,20 @@ jobs:
 
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
+
+      - name: Configure optional Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set +x
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "${GOOGLE_SERVICES_JSON_BASE64}" ]; then
+              printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | base64 --decode > app/google-services.json
+              echo "Decoded app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            else
+              echo "::warning::app/google-services.json is missing and GOOGLE_SERVICES_JSON_BASE64 secret is not set. Google Sign-In and online features will be gracefully unavailable."
+            fi
+          fi
 
       - name: Build Signed Release APK & AAB
         env:

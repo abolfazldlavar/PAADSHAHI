@@ -93,14 +93,23 @@ fun OnlineHubDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var currentUser by remember { mutableStateOf<FirebaseUser?>(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    val onlineConfigured = remember(context) { isFirebaseOnlineConfigured(context) }
+    var currentUser by remember(onlineConfigured) {
+        mutableStateOf<FirebaseUser?>(
+            if (onlineConfigured) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
     var authBusy by remember { mutableStateOf(false) }
     var authErrorFa by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { fa -> currentUser = fa.currentUser }
-        runCatching { Firebase.auth.addAuthStateListener(listener) }
-        onDispose { runCatching { Firebase.auth.removeAuthStateListener(listener) } }
+    DisposableEffect(onlineConfigured) {
+        if (!onlineConfigured) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { fa -> currentUser = fa.currentUser }
+            runCatching { Firebase.auth.addAuthStateListener(listener) }
+            onDispose { runCatching { Firebase.auth.removeAuthStateListener(listener) } }
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -155,11 +164,12 @@ fun OnlineHubDialog(
                 HorizontalDivider(color = StoneBorder, modifier = Modifier.padding(vertical = 5.dp))
 
                 val user = currentUser
-                if (user == null) {
+                if (!onlineConfigured || user == null) {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         GoogleSignInCard(
                             busy = authBusy,
                             errorFa = authErrorFa,
+                            isConfigured = onlineConfigured,
                             onSignInClick = {
                                 authBusy = true
                                 authErrorFa = null

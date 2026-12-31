@@ -84,6 +84,15 @@ secrets {
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
+if (!file("google-services.json").exists()) {
+  logger.warn(
+    "WARNING: app/google-services.json is missing for applicationId " +
+      "'com.aistudio.isometrickingdom.qvwmrz'. Offline gameplay will compile and run normally, " +
+      "but Firebase Authentication & Google Sign-In will stay gracefully unavailable until a " +
+      "valid google-services.json (or GOOGLE_SERVICES_JSON_BASE64 secret in CI) is supplied."
+  )
+}
+
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
