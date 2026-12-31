@@ -16,13 +16,6 @@ enum class PaymentGateway(
         permission = "com.farsitel.bazaar.permission.PAY_THROUGH_BAZAAR",
         marketScheme = "bazaar://details?id=",
     ),
-    MYKET(
-        titleFa = "مایکت",
-        packageName = "ir.mservices.market",
-        bindAction = "ir.mservices.market.InAppBillingService.BIND",
-        permission = "ir.mservices.market.BILLING",
-        marketScheme = "myket://details?id=",
-    ),
 }
 
 enum class StoreCategory(val titleFa: String) {
@@ -90,11 +83,14 @@ data class StoreState(
     val ownedNonConsumables: Set<String> = emptySet(),
     val vaultGold: Int = 0,
     val pendingItemSkus: List<String> = emptyList(),
+    val processedPurchaseTokens: Set<String> = emptySet(),
     val totalPurchases: Int = 0,
 ) {
     fun isOwned(sku: String): Boolean = sku in ownedNonConsumables ||
         (sku == StoreCatalog.SKU_REMOVE_ADS && adsRemoved) ||
         (sku == StoreCatalog.SKU_UNLOCK_CHEATS && cheatsUnlocked)
+
+    fun hasProcessedToken(token: String): Boolean = token.isNotBlank() && token in processedPurchaseTokens
 }
 
 object StoreCatalog {

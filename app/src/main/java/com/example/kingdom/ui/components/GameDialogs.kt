@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
@@ -99,7 +100,7 @@ import com.example.ui.theme.WalnutElevated
 import com.example.ui.theme.WalnutSurface
 
 @Composable
-private fun KingdomDialogFrame(
+internal fun KingdomDialogFrame(
     title: String,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
@@ -147,6 +148,8 @@ fun PauseDialog(
     onOpenHelp: () -> Unit,
     onReturnMenu: () -> Unit,
     onOpenStore: () -> Unit = {},
+    onOpenDiplomacy: () -> Unit = {},
+    onOpenOnline: () -> Unit = {},
     showAdBanner: Boolean = false,
 ) {
     KingdomDialogFrame(title = "منوی توقف", onDismiss = onResume) {
@@ -159,8 +162,15 @@ fun PauseDialog(
                 Spacer(Modifier.width(4.dp))
                 Text("دفتر شاهی", maxLines = 1)
             }
-            OutlinedButton(onClick = onOpenSaves, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text("ذخیره / بازیابی", maxLines = 1)
+            OutlinedButton(
+                onClick = onOpenDiplomacy,
+                border = BorderStroke(1.dp, BrightGold),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = BrightGold),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pause_diplomacy_button"),
+            ) {
+                Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("دیپلماسی", maxLines = 1)
             }
             Button(
                 onClick = onOpenStore,
@@ -173,12 +183,25 @@ fun PauseDialog(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onOpenSaves, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Text("ذخیره / بازیابی", maxLines = 1)
+            }
             OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text("تنظیمات")
             }
             OutlinedButton(onClick = onOpenHelp, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text("راهنما")
             }
+        }
+        OutlinedButton(
+            onClick = onOpenOnline,
+            border = BorderStroke(1.dp, BrightGold),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = BrightGold),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pause_online_button"),
+        ) {
+            Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("دنیای آنلاین، ذخیره ابری و اتحاد", maxLines = 1)
         }
         OutlinedButton(
             onClick = onReturnMenu,

@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_launcher_emblem_1798401211798"
-        android:gravity="center" />
+        android:gravity="center"
+        android:drawable="@drawable/paadshahi_icon_fg_1798714499923" />
 </layer-list>

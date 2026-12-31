@@ -1,0 +1,165 @@
+{
+  "databaseId": "ai-studio-android-7c0f3dce-f258-475c-bd0d-e0eb08d5c70f",
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public kingdom profile and global leaderboard entry",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "kingdomName": { "type": "string" },
+        "level": { "type": "integer" },
+        "powerScore": { "type": "integer" },
+        "allianceId": { "type": "string" },
+        "allianceTag": { "type": "string" },
+        "wins": { "type": "integer" },
+        "daysSurvived": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "displayName", "kingdomName", "level", "powerScore", "wins", "daysSurvived", "createdAt", "updatedAt"]
+    },
+    "CloudSaveDoc": {
+      "title": "CloudSaveDoc",
+      "description": "Owner-private cloud backup save slot",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "slotId": { "type": "integer" },
+        "title": { "type": "string" },
+        "schemaVersion": { "type": "integer" },
+        "dayNumber": { "type": "integer" },
+        "population": { "type": "integer" },
+        "gold": { "type": "integer" },
+        "buildingsCount": { "type": "integer" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "payloadJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "slotId", "title", "schemaVersion", "dayNumber", "population", "gold", "buildingsCount", "clientUpdatedAtMs", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "AllianceDoc": {
+      "title": "AllianceDoc",
+      "description": "Kingdom alliance with treasury, roster UIDs, announcement and war record",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "tag": { "type": "string" },
+        "description": { "type": "string" },
+        "announcement": { "type": "string" },
+        "leaderUid": { "type": "string" },
+        "leaderName": { "type": "string" },
+        "level": { "type": "integer" },
+        "treasuryGold": { "type": "integer" },
+        "warWins": { "type": "integer" },
+        "warLosses": { "type": "integer" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "memberCount": { "type": "integer" },
+        "maxMembers": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tag", "description", "announcement", "leaderUid", "leaderName", "level", "treasuryGold", "warWins", "warLosses", "memberUids", "memberCount", "maxMembers", "createdAt", "updatedAt"]
+    },
+    "AllianceMemberDoc": {
+      "title": "AllianceMemberDoc",
+      "description": "Alliance member entry and role rank",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "allianceId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "kingdomName": { "type": "string" },
+        "rank": { "type": "string", "enum": ["LEADER", "DEPUTY", "COMMANDER", "DIPLOMAT", "TREASURER", "OFFICER", "MEMBER"] },
+        "powerScore": { "type": "integer" },
+        "donatedGold": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "allianceId", "displayName", "kingdomName", "rank", "powerScore", "donatedGold", "createdAt", "updatedAt"]
+    },
+    "AllianceChatMessage": {
+      "title": "AllianceChatMessage",
+      "description": "Alliance-private chat message",
+      "type": "object",
+      "properties": {
+        "allianceId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRank": { "type": "string" },
+        "text": { "type": "string" },
+        "kind": { "type": "string", "enum": ["CHAT", "SYSTEM", "WAR"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["allianceId", "senderUid", "senderName", "senderRank", "text", "kind", "createdAt"]
+    },
+    "ResourceHelpRequest": {
+      "title": "ResourceHelpRequest",
+      "description": "Alliance resource assistance request with daily cap key",
+      "type": "object",
+      "properties": {
+        "allianceId": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "resourceType": { "type": "string", "enum": ["GOLD", "WOOD", "STONE", "IRON", "BREAD"] },
+        "amountRequested": { "type": "integer" },
+        "amountFulfilled": { "type": "integer" },
+        "status": { "type": "string", "enum": ["OPEN", "FULFILLED"] },
+        "lastDonorUid": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["allianceId", "requesterUid", "requesterName", "resourceType", "amountRequested", "amountFulfilled", "status", "dateKey", "createdAt", "updatedAt"]
+    },
+    "AllianceWarDoc": {
+      "title": "AllianceWarDoc",
+      "description": "Shared war record between two alliances",
+      "type": "object",
+      "properties": {
+        "attackerAllianceId": { "type": "string" },
+        "attackerAllianceName": { "type": "string" },
+        "defenderAllianceId": { "type": "string" },
+        "defenderAllianceName": { "type": "string" },
+        "attackerScore": { "type": "integer" },
+        "defenderScore": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PEACE_PROPOSED", "ENDED"] },
+        "objectiveFa": { "type": "string" },
+        "winnerAllianceId": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["attackerAllianceId", "attackerAllianceName", "defenderAllianceId", "defenderAllianceName", "attackerScore", "defenderScore", "status", "objectiveFa", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "TerritoryDoc": {
+      "title": "TerritoryDoc",
+      "description": "Shared strategic territory on the online map",
+      "type": "object",
+      "properties": {
+        "nameFa": { "type": "string" },
+        "bonusFa": { "type": "string" },
+        "ownerAllianceId": { "type": "string" },
+        "ownerAllianceTag": { "type": "string" },
+        "ownerAllianceName": { "type": "string" },
+        "defensePoints": { "type": "integer" },
+        "mapX": { "type": "integer" },
+        "mapY": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameFa", "bonusFa", "ownerAllianceId", "ownerAllianceTag", "ownerAllianceName", "defensePoints", "mapX", "mapY", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/players/{uid}": { "schema": "PlayerProfile", "description": "Player profile & ranking entry" },
+    "/players/{uid}/cloudSaves/{slotKey}": { "schema": "CloudSaveDoc", "description": "Private cloud save slots" },
+    "/alliances/{allianceId}": { "schema": "AllianceDoc", "description": "Alliances directory" },
+    "/alliances/{allianceId}/members/{memberUid}": { "schema": "AllianceMemberDoc", "description": "Alliance roster and ranks" },
+    "/alliances/{allianceId}/messages/{messageId}": { "schema": "AllianceChatMessage", "description": "Alliance chat messages" },
+    "/alliances/{allianceId}/requests/{requestId}": { "schema": "ResourceHelpRequest", "description": "Alliance resource requests" },
+    "/alliance_wars/{warId}": { "schema": "AllianceWarDoc", "description": "Alliance wars" },
+    "/territories/{territoryId}": { "schema": "TerritoryDoc", "description": "Strategic world territories" }
+  }
+}

@@ -157,10 +157,12 @@ class KingdomAudio(private val context: Context? = null) {
         runCatching {
             if (ambiencePlayer?.isPlaying == true) ambiencePlayer?.pause()
         }
+        runCatching { soundPool?.autoPause() }
     }
 
     fun resumeAll() {
         appInForeground = true
+        runCatching { soundPool?.autoResume() }
         syncMusicPlayback()
         syncAmbiencePlayback()
     }
@@ -168,6 +170,7 @@ class KingdomAudio(private val context: Context? = null) {
     fun stopMusic() {
         releaseMusicPlayer()
         releaseAmbiencePlayer()
+        runCatching { soundPool?.autoPause() }
     }
 
     private fun musicResFor(theme: MusicTheme): Int = when (theme) {

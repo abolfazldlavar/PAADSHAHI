@@ -22,6 +22,7 @@ import com.example.kingdom.ui.components.SaveSlotsDialog
 import com.example.kingdom.ui.components.SettingsDialog
 import com.example.kingdom.ui.components.StoreDialog
 import com.example.kingdom.ui.screens.GameScreen
+import com.example.kingdom.online.OnlineHubDialog
 import com.example.kingdom.ui.screens.MainMenuScreen
 import com.example.ui.theme.KingdomTheme
 
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenAbout = { gameViewModel.setPanel(ActivePanel.ABOUT) },
                                 onOpenHelp = { gameViewModel.setPanel(ActivePanel.HELP) },
                                 onOpenStore = { gameViewModel.setPanel(ActivePanel.STORE) },
+                                onOpenOnline = { gameViewModel.setPanel(ActivePanel.ONLINE) },
                                 adsRemoved = storeState.adsRemoved,
                             )
                             when (state.activePanel) {
@@ -79,10 +81,17 @@ class MainActivity : ComponentActivity() {
                                 ActivePanel.STORE -> StoreDialog(
                                     storeState = storeState,
                                     hasActiveMatch = state.hasActiveMatch,
-                                    onSelectGateway = gameViewModel::selectPaymentGateway,
                                     onStartNativeBilling = gameViewModel::rememberPendingBillingIntent,
-                                    onCompletePurchase = gameViewModel::completeStorePurchase,
+                                    onRecoverPurchase = { sku, signedData, signature ->
+                                        gameViewModel.verifyAndFinishNativeBilling(sku, signedData, signature)
+                                    },
                                     onClaimVault = gameViewModel::claimVaultRewards,
+                                    onDismiss = gameViewModel::closePanel,
+                                )
+                                ActivePanel.ONLINE -> OnlineHubDialog(
+                                    gameState = state,
+                                    buildCurrentSaveDto = gameViewModel::buildCurrentSaveDto,
+                                    onImportCloudSave = gameViewModel::importCloudSaveDto,
                                     onDismiss = gameViewModel::closePanel,
                                 )
                                 ActivePanel.ABOUT -> AboutGameDialog(onDismiss = gameViewModel::closePanel)

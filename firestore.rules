@@ -1,0 +1,373 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Shared Helpers ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function isValidRank(rank) {
+      return rank in ['LEADER', 'DEPUTY', 'COMMANDER', 'DIPLOMAT', 'TREASURER', 'OFFICER', 'MEMBER'];
+    }
+
+    function isValidResourceType(rt) {
+      return rt in ['GOLD', 'WOOD', 'STONE', 'IRON', 'BREAD'];
+    }
+
+    function isAllianceMember(allianceId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/alliances/$(allianceId))
+        && request.auth.uid in get(/databases/$(database)/documents/alliances/$(allianceId)).data.memberUids;
+    }
+
+    function isAllianceLeader(allianceId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/alliances/$(allianceId))
+        && get(/databases/$(database)/documents/alliances/$(allianceId)).data.leaderUid == request.auth.uid;
+    }
+
+    function isAllianceOfficer(allianceId) {
+      return isAllianceMember(allianceId)
+        && exists(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/alliances/$(allianceId)/members/$(request.auth.uid)).data.rank in ['LEADER', 'DEPUTY', 'COMMANDER', 'OFFICER'];
+    }
+
+    // ---------- Entity Validators ----------
+    function isValidPlayer(data, uid) {
+      return data.keys().hasAll(['ownerUid', 'displayName', 'kingdomName', 'level', 'powerScore', 'wins', 'daysSurvived', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'displayName', 'kingdomName', 'level', 'powerScore', 'allianceId', 'allianceTag', 'wins', 'daysSurvived', 'createdAt', 'updatedAt'])
+        && data.ownerUid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.kingdomName is string && data.kingdomName.size() >= 1 && data.kingdomName.size() <= 40
+        && data.level is int && data.level >= 1 && data.level <= 200
+        && data.powerScore is int && data.powerScore >= 0 && data.powerScore <= 10000000
+        && (!('allianceId' in data) || (data.allianceId is string && data.allianceId.size() <= 64))
+        && (!('allianceTag' in data) || (data.allianceTag is string && data.allianceTag.size() <= 8))
+        && data.wins is int && data.wins >= 0 && data.wins <= 100000
+        && data.daysSurvived is int && data.daysSurvived >= 0 && data.daysSurvived <= 100000
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudSave(data, uid) {
+      return data.keys().hasAll(['ownerUid', 'slotId', 'title', 'schemaVersion', 'dayNumber', 'population', 'gold', 'buildingsCount', 'clientUpdatedAtMs', 'payloadJson', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'slotId', 'title', 'schemaVersion', 'dayNumber', 'population', 'gold', 'buildingsCount', 'clientUpdatedAtMs', 'payloadJson', 'createdAt', 'updatedAt'])
+        && data.ownerUid == uid
+        && data.slotId is int && data.slotId >= 1 && data.slotId <= 3
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 50
+        && data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 100000
+        && data.population is int && data.population >= 0 && data.population <= 100000
+        && data.gold is int && data.gold >= 0 && data.gold <= 100000000
+        && data.buildingsCount is int && data.buildingsCount >= 0 && data.buildingsCount <= 5000
+        && data.clientUpdatedAtMs is int && data.clientUpdatedAtMs > 0
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 450000
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAlliance(data) {
+      return data.keys().hasAll(['name', 'tag', 'description', 'announcement', 'leaderUid', 'leaderName', 'level', 'treasuryGold', 'warWins', 'warLosses', 'memberUids', 'memberCount', 'maxMembers', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'tag', 'description', 'announcement', 'leaderUid', 'leaderName', 'level', 'treasuryGold', 'warWins', 'warLosses', 'memberUids', 'memberCount', 'maxMembers', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 40
+        && data.tag is string && data.tag.size() >= 2 && data.tag.size() <= 6
+        && data.description is string && data.description.size() <= 200
+        && data.announcement is string && data.announcement.size() <= 200
+        && data.leaderUid is string && data.leaderUid.size() >= 1 && data.leaderUid.size() <= 128
+        && data.leaderName is string && data.leaderName.size() >= 1 && data.leaderName.size() <= 40
+        && data.level is int && data.level >= 1 && data.level <= 20
+        && data.treasuryGold is int && data.treasuryGold >= 0 && data.treasuryGold <= 100000000
+        && data.warWins is int && data.warWins >= 0 && data.warWins <= 100000
+        && data.warLosses is int && data.warLosses >= 0 && data.warLosses <= 100000
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50
+        && data.memberCount is int && data.memberCount == data.memberUids.size()
+        && data.maxMembers is int && data.maxMembers >= 5 && data.maxMembers <= 50
+        && data.memberCount <= data.maxMembers
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAllianceMember(data, allianceId, memberUid) {
+      return data.keys().hasAll(['uid', 'allianceId', 'displayName', 'kingdomName', 'rank', 'powerScore', 'donatedGold', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'allianceId', 'displayName', 'kingdomName', 'rank', 'powerScore', 'donatedGold', 'createdAt', 'updatedAt'])
+        && data.uid == memberUid
+        && data.allianceId == allianceId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.kingdomName is string && data.kingdomName.size() >= 1 && data.kingdomName.size() <= 40
+        && isValidRank(data.rank)
+        && data.powerScore is int && data.powerScore >= 0 && data.powerScore <= 10000000
+        && data.donatedGold is int && data.donatedGold >= 0 && data.donatedGold <= 100000000
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data, allianceId) {
+      return data.keys().hasAll(['allianceId', 'senderUid', 'senderName', 'senderRank', 'text', 'kind', 'createdAt'])
+        && data.keys().hasOnly(['allianceId', 'senderUid', 'senderName', 'senderRank', 'text', 'kind', 'createdAt'])
+        && data.allianceId == allianceId
+        && data.senderUid == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40
+        && isValidRank(data.senderRank)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 400
+        && data.kind in ['CHAT', 'SYSTEM', 'WAR']
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidResourceRequest(data, allianceId) {
+      return data.keys().hasAll(['allianceId', 'requesterUid', 'requesterName', 'resourceType', 'amountRequested', 'amountFulfilled', 'status', 'dateKey', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['allianceId', 'requesterUid', 'requesterName', 'resourceType', 'amountRequested', 'amountFulfilled', 'status', 'lastDonorUid', 'dateKey', 'createdAt', 'updatedAt'])
+        && data.allianceId == allianceId
+        && data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 40
+        && isValidResourceType(data.resourceType)
+        && data.amountRequested is int && data.amountRequested >= 1 && data.amountRequested <= 500
+        && data.amountFulfilled is int && data.amountFulfilled >= 0 && data.amountFulfilled <= data.amountRequested
+        && data.status in ['OPEN', 'FULFILLED']
+        && (!('lastDonorUid' in data) || (data.lastDonorUid is string && data.lastDonorUid.size() <= 128))
+        && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWar(data) {
+      return data.keys().hasAll(['attackerAllianceId', 'attackerAllianceName', 'defenderAllianceId', 'defenderAllianceName', 'attackerScore', 'defenderScore', 'status', 'objectiveFa', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['attackerAllianceId', 'attackerAllianceName', 'defenderAllianceId', 'defenderAllianceName', 'attackerScore', 'defenderScore', 'status', 'objectiveFa', 'winnerAllianceId', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.attackerAllianceId is string && data.attackerAllianceId.size() >= 1 && data.attackerAllianceId.size() <= 128
+        && data.defenderAllianceId is string && data.defenderAllianceId.size() >= 1 && data.defenderAllianceId.size() <= 128
+        && data.attackerAllianceId != data.defenderAllianceId
+        && data.attackerAllianceName is string && data.attackerAllianceName.size() >= 2 && data.attackerAllianceName.size() <= 40
+        && data.defenderAllianceName is string && data.defenderAllianceName.size() >= 2 && data.defenderAllianceName.size() <= 40
+        && data.attackerScore is int && data.attackerScore >= 0 && data.attackerScore <= 1000000
+        && data.defenderScore is int && data.defenderScore >= 0 && data.defenderScore <= 1000000
+        && data.status in ['ACTIVE', 'PEACE_PROPOSED', 'ENDED']
+        && data.objectiveFa is string && data.objectiveFa.size() >= 1 && data.objectiveFa.size() <= 120
+        && (!('winnerAllianceId' in data) || (data.winnerAllianceId is string && data.winnerAllianceId.size() <= 128))
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTerritory(data) {
+      return data.keys().hasAll(['nameFa', 'bonusFa', 'ownerAllianceId', 'ownerAllianceTag', 'ownerAllianceName', 'defensePoints', 'mapX', 'mapY', 'updatedAt'])
+        && data.keys().hasOnly(['nameFa', 'bonusFa', 'ownerAllianceId', 'ownerAllianceTag', 'ownerAllianceName', 'defensePoints', 'mapX', 'mapY', 'updatedAt'])
+        && data.nameFa is string && data.nameFa.size() >= 1 && data.nameFa.size() <= 40
+        && data.bonusFa is string && data.bonusFa.size() >= 1 && data.bonusFa.size() <= 80
+        && data.ownerAllianceId is string && data.ownerAllianceId.size() <= 64
+        && data.ownerAllianceTag is string && data.ownerAllianceTag.size() <= 8
+        && data.ownerAllianceName is string && data.ownerAllianceName.size() <= 40
+        && data.defensePoints is int && data.defensePoints >= 0 && data.defensePoints <= 10000
+        && data.mapX is int && data.mapX >= 0 && data.mapX <= 100
+        && data.mapY is int && data.mapY >= 0 && data.mapY <= 100
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // ---------- Players & Cloud Saves ----------
+    match /players/{uid} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 50;
+      allow create: if isOwner(uid) && isValidId(uid) && isValidPlayer(incoming(), uid);
+      allow update: if isOwner(uid)
+        && isValidPlayer(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid;
+      allow delete: if isOwner(uid);
+
+      match /cloudSaves/{slotKey} {
+        allow get, list: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidId(slotKey) && isValidCloudSave(incoming(), uid);
+        allow update: if isOwner(uid)
+          && isValidCloudSave(incoming(), uid)
+          && incoming().createdAt == existing().createdAt
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().slotId == existing().slotId;
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // ---------- Alliances & Subcollections ----------
+    match /alliances/{allianceId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 50;
+      allow create: if isSignedIn()
+        && isValidId(allianceId)
+        && isValidAlliance(incoming())
+        && incoming().leaderUid == request.auth.uid
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().level == 1
+        && incoming().treasuryGold == 0
+        && incoming().warWins == 0
+        && incoming().warLosses == 0;
+
+      allow update: if isSignedIn()
+        && isValidAlliance(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().leaderUid == existing().leaderUid
+        && (
+          // Leader manages alliance metadata, announcement, upgrades, or roster
+          (existing().leaderUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tag', 'description', 'announcement', 'leaderName', 'level', 'treasuryGold', 'maxMembers', 'memberUids', 'memberCount', 'warWins', 'warLosses', 'updatedAt']))
+          // Non-member joins themselves
+          || (!(request.auth.uid in existing().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberCount', 'updatedAt'])
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && request.auth.uid in incoming().memberUids)
+          // Member (non-leader) leaves themselves
+          || ((request.auth.uid in existing().memberUids)
+            && request.auth.uid != existing().leaderUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberCount', 'updatedAt'])
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && existing().memberUids.size() == incoming().memberUids.size() + 1
+            && !(request.auth.uid in incoming().memberUids))
+          // Member donates gold to treasury
+          || ((request.auth.uid in existing().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['treasuryGold', 'updatedAt'])
+            && incoming().treasuryGold > existing().treasuryGold
+            && incoming().treasuryGold - existing().treasuryGold <= 50000)
+        );
+
+      allow delete: if isSignedIn() && existing().leaderUid == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get, list: if isSignedIn() && isAllianceMember(allianceId);
+        allow create: if isSignedIn()
+          && isValidId(memberUid)
+          && isValidAllianceMember(incoming(), allianceId, memberUid)
+          && (
+            // Leader initializing their own member doc inside batch with alliance creation
+            (memberUid == request.auth.uid
+              && incoming().rank == 'LEADER'
+              && existsAfter(/databases/$(database)/documents/alliances/$(allianceId))
+              && getAfter(/databases/$(database)/documents/alliances/$(allianceId)).data.leaderUid == request.auth.uid)
+            // Player joining as MEMBER
+            || (memberUid == request.auth.uid
+              && incoming().rank == 'MEMBER'
+              && existsAfter(/databases/$(database)/documents/alliances/$(allianceId))
+              && request.auth.uid in getAfter(/databases/$(database)/documents/alliances/$(allianceId)).data.memberUids)
+          );
+        allow update: if isSignedIn()
+          && isValidAllianceMember(incoming(), allianceId, memberUid)
+          && incoming().createdAt == existing().createdAt
+          && incoming().uid == existing().uid
+          && incoming().allianceId == existing().allianceId
+          && (
+            (isAllianceLeader(allianceId)
+              && memberUid != request.auth.uid
+              && incoming().rank != 'LEADER'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['rank', 'updatedAt']))
+            || (memberUid == request.auth.uid
+              && incoming().rank == existing().rank
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'kingdomName', 'powerScore', 'donatedGold', 'updatedAt']))
+          );
+        allow delete: if isOwner(memberUid) || isAllianceLeader(allianceId);
+      }
+
+      match /messages/{messageId} {
+        allow get, list: if isAllianceMember(allianceId);
+        allow create: if isAllianceMember(allianceId)
+          && isValidId(messageId)
+          && isValidMessage(incoming(), allianceId);
+        allow update: if false;
+        allow delete: if isAllianceMember(allianceId)
+          && (existing().senderUid == request.auth.uid || isAllianceLeader(allianceId));
+      }
+
+      match /requests/{requestId} {
+        allow get, list: if isAllianceMember(allianceId);
+        allow create: if isAllianceMember(allianceId)
+          && isValidId(requestId)
+          && isValidResourceRequest(incoming(), allianceId)
+          && incoming().requesterUid == request.auth.uid
+          && incoming().amountFulfilled == 0
+          && incoming().status == 'OPEN';
+        allow update: if isAllianceMember(allianceId)
+          && isValidResourceRequest(incoming(), allianceId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().requesterUid == existing().requesterUid
+          && incoming().allianceId == existing().allianceId
+          && incoming().dateKey == existing().dateKey
+          && incoming().diff(existing()).affectedKeys().hasOnly(['amountFulfilled', 'status', 'lastDonorUid', 'updatedAt'])
+          && incoming().amountFulfilled > existing().amountFulfilled
+          && incoming().lastDonorUid == request.auth.uid
+          && request.auth.uid != existing().requesterUid;
+        allow delete: if isAllianceMember(allianceId)
+          && (existing().requesterUid == request.auth.uid || isAllianceLeader(allianceId));
+      }
+    }
+
+    // ---------- Alliance Wars ----------
+    match /alliance_wars/{warId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 50;
+      allow create: if isSignedIn()
+        && isValidId(warId)
+        && isValidWar(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && isAllianceOfficer(incoming().attackerAllianceId)
+        && incoming().attackerScore == 0
+        && incoming().defenderScore == 0
+        && incoming().status == 'ACTIVE';
+      allow update: if isSignedIn()
+        && isValidWar(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().attackerAllianceId == existing().attackerAllianceId
+        && incoming().defenderAllianceId == existing().defenderAllianceId
+        && (isAllianceMember(existing().attackerAllianceId) || isAllianceMember(existing().defenderAllianceId))
+        && (
+          // Attacker contributes score
+          (isAllianceMember(existing().attackerAllianceId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['attackerScore', 'updatedAt'])
+            && incoming().attackerScore > existing().attackerScore
+            && incoming().attackerScore - existing().attackerScore <= 500)
+          // Defender contributes score
+          || (isAllianceMember(existing().defenderAllianceId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['defenderScore', 'updatedAt'])
+            && incoming().defenderScore > existing().defenderScore
+            && incoming().defenderScore - existing().defenderScore <= 500)
+          // Officer proposes peace or ends war
+          || ((isAllianceOfficer(existing().attackerAllianceId) || isAllianceOfficer(existing().defenderAllianceId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerAllianceId', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() && isAllianceLeader(existing().attackerAllianceId);
+    }
+
+    // ---------- Shared Strategic Territories ----------
+    match /territories/{territoryId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 20;
+      allow create: if isSignedIn()
+        && territoryId in ['persepolis_pass', 'sistan_oasis', 'caspian_port', 'zagros_citadel']
+        && isValidTerritory(incoming());
+      allow update: if isSignedIn()
+        && isValidTerritory(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerAllianceId', 'ownerAllianceTag', 'ownerAllianceName', 'defensePoints', 'updatedAt'])
+        && incoming().ownerAllianceId.size() > 0
+        && isAllianceMember(incoming().ownerAllianceId);
+      allow delete: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

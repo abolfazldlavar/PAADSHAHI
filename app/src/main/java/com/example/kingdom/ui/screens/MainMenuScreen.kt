@@ -111,6 +111,7 @@ fun MainMenuScreen(
     onOpenAbout: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenStore: () -> Unit = {},
+    onOpenOnline: () -> Unit = {},
     adsRemoved: Boolean = false,
 ) {
     var step by remember { mutableStateOf(MenuStep.ROOT) }
@@ -131,6 +132,7 @@ fun MainMenuScreen(
             adsRemoved = adsRemoved,
             onPlay = { step = MenuStep.PATH },
             onContinue = onContinue,
+            onOpenOnline = onOpenOnline,
             onOpenStore = onOpenStore,
             onOpenSaves = onOpenSaves,
             onOpenSettings = onOpenSettings,
@@ -181,6 +183,7 @@ private fun RootBannerMenu(
     adsRemoved: Boolean,
     onPlay: () -> Unit,
     onContinue: () -> Unit,
+    onOpenOnline: () -> Unit,
     onOpenStore: () -> Unit,
     onOpenSaves: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -190,8 +193,8 @@ private fun RootBannerMenu(
     val heroPreview = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_kingdom_hero_1798401212213)
     } else null
-    val emblemPreview = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_launcher_emblem_1798401211798)
+    val logoPreview = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.paadshahi_brand_logo_1798714499745)
     } else null
 
     Box(modifier = Modifier.fillMaxSize().background(ObsidianWood)) {
@@ -246,35 +249,24 @@ private fun RootBannerMenu(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AsyncImage(
-                            model = R.drawable.img_launcher_emblem_1798401211798,
-                            contentDescription = "نشان پادشاهی",
-                            placeholder = emblemPreview,
-                            error = emblemPreview,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.5.dp, BrightGold, RoundedCornerShape(10.dp)),
-                        )
-                        Column {
-                            Text(
-                                text = "پادشاهی",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = BrightGold,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = "نسخه ۲.۰",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ParchmentCream.copy(alpha = 0.85f),
-                            )
-                        }
-                    }
+                    AsyncImage(
+                        model = R.drawable.paadshahi_brand_logo_1798714499745,
+                        contentDescription = "نشان رسمی بازی پادشاهی",
+                        placeholder = logoPreview,
+                        error = logoPreview,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(78.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.5.dp, BrightGold, RoundedCornerShape(10.dp)),
+                    )
+                    Text(
+                        text = "پادشاهی",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = BrightGold,
+                        fontWeight = FontWeight.Bold,
+                    )
 
                     HorizontalDivider(color = BronzeHighlight.copy(alpha = 0.6f))
 
@@ -282,7 +274,8 @@ private fun RootBannerMenu(
                     if (hasContinue) {
                         OrnateBronzeButton("ادامه پادشاهی", "continue_game_button", false, onContinue)
                     }
-                    OrnateBronzeButton("فروشگاه", "menu_store_button", false, onOpenStore)
+                    OrnateBronzeButton("آنلاین و اتحاد", "menu_online_button", false, onOpenOnline)
+                    OrnateBronzeButton("فروشگاه بازار", "menu_store_button", false, onOpenStore)
                     OrnateBronzeButton("بارگذاری ذخیره", "menu_saves_button", false, onOpenSaves)
                     OrnateBronzeButton("تنظیمات", "menu_settings_button", false, onOpenSettings)
                     OrnateBronzeButton("درباره بازی", "menu_about_button", false, onOpenAbout)

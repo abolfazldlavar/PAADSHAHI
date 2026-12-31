@@ -802,6 +802,50 @@ fun WorldCanvas(
                         drawIsoOutline(cx, cy, GameConstants.HALF_TILE_W * z + 1f, GameConstants.HALF_TILE_H * z + 1f, Color(0xFFE05245), 2.2f)
                     }
 
+                    // Visible structural damage state: scorch cracks, dark smoke & critical fire embers
+                    if (bld.isComplete && bld.hp < bld.maxHp * 0.65f) {
+                        val dmgRatio = (1f - (bld.hp.toFloat() / bld.maxHp.coerceAtLeast(1))).coerceIn(0f, 1f)
+                        val smokeCount = if (bld.hp < bld.maxHp * 0.35f) 4 else 2
+                        // Dark crack / scorch streaks across facade
+                        drawLine(
+                            color = Color(0xFF1A120D).copy(alpha = 0.72f * dmgRatio),
+                            start = Offset(cx - 8f * z, cy - 28f * z),
+                            end = Offset(cx - 2f * z, cy - 12f * z),
+                            strokeWidth = 2.0f * z,
+                        )
+                        drawLine(
+                            color = Color(0xFF1A120D).copy(alpha = 0.65f * dmgRatio),
+                            start = Offset(cx + 6f * z, cy - 26f * z),
+                            end = Offset(cx + 1f * z, cy - 10f * z),
+                            strokeWidth = 1.6f * z,
+                        )
+                        // Rising charcoal damage smoke puffs
+                        for (s in 0 until smokeCount) {
+                            val sp = ((tick * 0.045f + s * (1f / smokeCount) + bld.id * 0.13f) % 1f)
+                            val sx = cx + sin(sp * 5f + bld.id + s) * 6f * z
+                            val sy = cy - 22f * z - sp * 34f * z
+                            val sr = (3.5f + sp * 6.5f) * z
+                            drawCircle(
+                                color = Color(0xFF2B2624).copy(alpha = (1f - sp) * 0.58f * dmgRatio),
+                                radius = sr,
+                                center = Offset(sx, sy),
+                            )
+                        }
+                        // Critical fire ember flicker below 35% HP
+                        if (bld.hp < bld.maxHp * 0.35f) {
+                            val flicker = (0.55f + sin(tick * 0.38f + bld.id) * 0.35f).coerceIn(0.2f, 0.9f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(Color(0xFFFFD15C).copy(alpha = flicker), Color(0xFFFF6222).copy(alpha = flicker * 0.65f), Color.Transparent),
+                                    center = Offset(cx - 3f * z, cy - 18f * z),
+                                    radius = 12f * z,
+                                ),
+                                radius = 12f * z,
+                                center = Offset(cx - 3f * z, cy - 18f * z),
+                            )
+                        }
+                    }
+
                     if (!bld.isComplete || bld.hp < bld.maxHp || bld.id == state.selectedBuildingId) {
                         val ratio = if (!bld.isComplete) bld.buildProgress else (bld.hp.toFloat() / bld.maxHp.coerceAtLeast(1))
                         val barColor = if (!bld.isComplete) Color(0xFFF3C653) else if (bld.faction == Faction.PLAYER) Color(0xFF5CB85C) else Color(0xFFE05245)

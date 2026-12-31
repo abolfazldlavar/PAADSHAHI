@@ -135,12 +135,18 @@ object EconomySystem {
         unlockedTechIds: Set<String>,
         nextFloatingId: () -> Int,
         skipJobProduction: Boolean = false,
+        eventCropModifier: Float = 1.0f,
+        diplomacyTradeBonus: Int = 0,
     ): EconomyTickResult {
         val playerBuildings = buildings.filter { it.faction == Faction.PLAYER && it.isComplete }
         val storageCap = calculateStorageCap(buildings)
         val maxPop = calculateMaxPopulation(buildings)
+        val season = stats.season
         val ecoBonus = if ("guild_charter" in unlockedTechIds) 1.25f else 1.0f
-        val farmBonus = if ("crop_rotation" in unlockedTechIds) 1.35f else 1.0f
+        val farmBonus = (if ("crop_rotation" in unlockedTechIds) 1.35f else 1.0f) * season.cropMultiplier * eventCropModifier
+        val woodBonus = season.woodMultiplier
+        val huntBonus = season.huntMultiplier
+        val roadsBonus = if ("royal_roads" in unlockedTechIds) 1.20f else 1.0f
 
         // Compute Stronghold 2 Fear/Good factor (-5 good .. +5 fear)
         var fearFactor = 0
@@ -179,7 +185,7 @@ object EconomySystem {
             when (b.type) {
                 BuildingType.WOODCUTTER -> {
                     val adj = hasAdjacent(tiles, b.x, b.y, TerrainType.FOREST)
-                    val amt = ((if (adj) 14 else 9) * lvlMult * ecoBonus).toInt()
+                    val amt = ((if (adj) 14 else 9) * lvlMult * ecoBonus * woodBonus).toInt().coerceAtLeast(1)
                     stock = stock.add(ResourceType.WOOD, amt, storageCap)
                     floats.add(FloatingText(nextFloatingId(), "+$amt چوب", b.x.toFloat(), b.y.toFloat(), 1.3f, 1.3f, true))
                 }
@@ -240,7 +246,7 @@ object EconomySystem {
                 }
                 BuildingType.HUNTER -> {
                     farmersCount += spec.workersRequired
-                    stock = stock.add(ResourceType.MEAT, (6 * lvlMult * farmBonus).toInt(), storageCap)
+                    stock = stock.add(ResourceType.MEAT, (6 * lvlMult * farmBonus * huntBonus).toInt().coerceAtLeast(1), storageCap)
                 }
                 BuildingType.FISHING_DOCK -> {
                     farmersCount += spec.workersRequired
@@ -271,7 +277,7 @@ object EconomySystem {
                 }
                 BuildingType.MARKET -> {
                     artisansCount += spec.workersRequired
-                    val tradeGold = (5 * lvlMult * ecoBonus).toInt().coerceAtLeast(2)
+                    val tradeGold = (5 * lvlMult * ecoBonus * roadsBonus).toInt().coerceAtLeast(2)
                     stock = stock.add(ResourceType.GOLD, tradeGold, Int.MAX_VALUE)
                 }
                 BuildingType.BLACKSMITH -> {
@@ -324,6 +330,11 @@ object EconomySystem {
         val taxIncome = (stats.population * stats.taxLevel.goldPerPop * 0.38f).toInt()
         stock = stock.add(ResourceType.GOLD, taxIncome, Int.MAX_VALUE)
 
+        // Diplomacy passive trade bonus
+        if (diplomacyTradeBonus > 0) {
+            stock = stock.add(ResourceType.GOLD, (diplomacyTradeBonus * roadsBonus).toInt(), Int.MAX_VALUE)
+        }
+
         // Popularity (Stronghold 2 formula)
         val varietyBonus = (foodTypesFed - 1).coerceAtLeast(0) * 3
         val fearHappinessDelta = -fearFactor * 3
@@ -335,6 +346,7 @@ object EconomySystem {
             (if (aleServed) 10 else 0) +
             (if (foodFed) 8 else -16)
         if ("royal_festivals" in unlockedTechIds) targetHappiness += 8
+        if ("royal_infirmary" in unlockedTechIds) targetHappiness += 6
         targetHappiness = targetHappiness.coerceIn(5, 100)
 
         val newHappiness = stats.happiness + ((targetHappiness - stats.happiness) * 0.35f).toInt().let {

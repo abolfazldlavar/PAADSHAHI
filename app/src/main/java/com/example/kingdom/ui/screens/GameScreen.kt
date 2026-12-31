@@ -50,12 +50,14 @@ import com.example.kingdom.ui.components.AdvisorDialog
 import com.example.kingdom.ui.components.ArmouryDialog
 import com.example.kingdom.ui.components.BuildingInfoCard
 import com.example.kingdom.ui.components.CameraRotateBar
+import com.example.kingdom.ui.components.DiplomacyDialog
 import com.example.kingdom.ui.components.GranaryDialog
 import com.example.kingdom.ui.components.HelpDialog
 import com.example.kingdom.ui.components.KeepDialog
 import com.example.kingdom.ui.components.LedgerDialog
 import com.example.kingdom.ui.components.MarketDialog
 import com.example.kingdom.ui.components.OutcomeDialog
+import com.example.kingdom.online.OnlineHubDialog
 import com.example.kingdom.ui.components.PauseDialog
 import com.example.kingdom.ui.components.QuestsDialog
 import com.example.kingdom.ui.components.ResourceBar
@@ -165,6 +167,7 @@ fun GameScreen(
                         onMove = { state.selectedBuilding?.id?.let(viewModel::startMovingBuilding) },
                         onDemolish = viewModel::demolishSelectedBuilding,
                         onToggleGate = viewModel::toggleGateById,
+                        onRepair = viewModel::repairSelectedBuilding,
                         onClose = viewModel::closePanel,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -402,6 +405,8 @@ fun GameScreen(
                 onOpenHelp = { viewModel.setPanel(ActivePanel.HELP) },
                 onReturnMenu = viewModel::returnToMenu,
                 onOpenStore = { viewModel.setPanel(ActivePanel.STORE) },
+                onOpenDiplomacy = { viewModel.setPanel(ActivePanel.DIPLOMACY) },
+                onOpenOnline = { viewModel.setPanel(ActivePanel.ONLINE) },
                 showAdBanner = !storeState.adsRemoved,
             )
             ActivePanel.LEDGER -> LedgerDialog(
@@ -444,9 +449,10 @@ fun GameScreen(
             ActivePanel.STORE -> StoreDialog(
                 storeState = storeState,
                 hasActiveMatch = state.hasActiveMatch,
-                onSelectGateway = viewModel::selectPaymentGateway,
                 onStartNativeBilling = viewModel::rememberPendingBillingIntent,
-                onCompletePurchase = viewModel::completeStorePurchase,
+                onRecoverPurchase = { sku, signedData, signature ->
+                    viewModel.verifyAndFinishNativeBilling(sku, signedData, signature)
+                },
                 onClaimVault = viewModel::claimVaultRewards,
                 onDismiss = viewModel::closePanel,
             )
@@ -472,6 +478,17 @@ fun GameScreen(
                 state = state,
                 onChangeTax = viewModel::setTaxLevel,
                 onUpgradeBranch = viewModel::upgradeKeepBranch,
+                onDismiss = viewModel::closePanel,
+            )
+            ActivePanel.DIPLOMACY -> DiplomacyDialog(
+                state = state,
+                onAction = viewModel::performDiplomacyAction,
+                onDismiss = viewModel::closePanel,
+            )
+            ActivePanel.ONLINE -> OnlineHubDialog(
+                gameState = state,
+                buildCurrentSaveDto = viewModel::buildCurrentSaveDto,
+                onImportCloudSave = viewModel::importCloudSaveDto,
                 onDismiss = viewModel::closePanel,
             )
             else -> {}

@@ -34,4 +34,5 @@ keystore.properties
 .signing/
 *.apk
 *.aab
+*-debug.log
 

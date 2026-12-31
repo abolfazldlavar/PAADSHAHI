@@ -17,6 +17,9 @@ data class SavedBuildingDto(
     val level: Int,
     val buildProgress: Float,
     val isOpen: Boolean = true,
+    val fortUpgradeLevel: Int = 0,
+    val treasuryUpgradeLevel: Int = 0,
+    val hallUpgradeLevel: Int = 0,
 )
 
 data class SavedUnitDto(
@@ -27,6 +30,9 @@ data class SavedUnitDto(
     val y: Float,
     val hp: Int,
     val maxHp: Int,
+    val morale: Int = 80,
+    val xp: Int = 0,
+    val rank: Int = 0,
 )
 
 data class SavedQuestDto(
@@ -34,6 +40,12 @@ data class SavedQuestDto(
     val current: Int,
     val completed: Boolean,
     val claimed: Boolean,
+)
+
+data class SavedKingdomDto(
+    val id: String,
+    val relation: Int,
+    val status: String,
 )
 
 data class KingdomSaveDto(
@@ -64,4 +76,7 @@ data class KingdomSaveDto(
     val units: List<SavedUnitDto>,
     val exploredCoords: List<Int>,
     val felledStumps: List<Int> = emptyList(),
+    val monthNumber: Int = 1,
+    val yearNumber: Int = 1184,
+    val kingdoms: List<SavedKingdomDto> = emptyList(),
 )

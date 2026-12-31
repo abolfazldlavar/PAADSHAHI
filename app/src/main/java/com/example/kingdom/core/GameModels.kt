@@ -258,6 +258,27 @@ enum class RationLevel(val titleFa: String, val foodMultiplier: Float, val happi
 
 enum class MatchOutcome { ONGOING, VICTORY, DEFEAT }
 
+enum class Season(
+    val titleFa: String,
+    val cropMultiplier: Float,
+    val woodMultiplier: Float,
+    val huntMultiplier: Float,
+) {
+    SPRING("بهار", 1.15f, 1.0f, 1.10f),
+    SUMMER("تابستان", 1.25f, 1.05f, 1.00f),
+    AUTUMN("پاییز", 1.10f, 1.10f, 1.20f),
+    WINTER("زمستان", 0.65f, 0.90f, 0.75f);
+
+    companion object {
+        fun fromMonth(month: Int): Season = when (((month - 1).mod(12)) + 1) {
+            in 1..3 -> SPRING
+            in 4..6 -> SUMMER
+            in 7..9 -> AUTUMN
+            else -> WINTER
+        }
+    }
+}
+
 data class TileData(
     val x: Int,
     val y: Int,
@@ -317,6 +338,9 @@ data class UnitEntity(
     val workTargetTile: GridPoint? = null,
     val patrolOrigin: GridPoint? = null,
     val patrolTarget: GridPoint? = null,
+    val morale: Int = 80,
+    val xp: Int = 0,
+    val rank: Int = 0,
 )
 
 data class AnimalEntity(
@@ -497,7 +521,9 @@ data class WorldStats(
     val tradesCompleted: Int = 0,
     val fishCaught: Int = 0,
     val territoriesCaptured: Int = 1,
-)
+) {
+    val season: Season get() = Season.fromMonth(monthNumber)
+}
 
 data class WorldChunk(
     val chunkX: Int,

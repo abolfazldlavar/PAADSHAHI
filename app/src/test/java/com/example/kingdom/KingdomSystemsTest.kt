@@ -644,4 +644,229 @@ class KingdomSystemsTest {
         assertEquals(3, IsometricMath.quarterStep(-90f))
         assertEquals(0, IsometricMath.quarterStep(360f))
     }
+
+    @Test
+    fun seasonMultipliersMatchMonths() {
+        assertEquals(com.example.kingdom.core.Season.SPRING, com.example.kingdom.core.Season.fromMonth(1))
+        assertEquals(com.example.kingdom.core.Season.SPRING, com.example.kingdom.core.Season.fromMonth(3))
+        assertEquals(com.example.kingdom.core.Season.SUMMER, com.example.kingdom.core.Season.fromMonth(5))
+        assertEquals(com.example.kingdom.core.Season.AUTUMN, com.example.kingdom.core.Season.fromMonth(8))
+        assertEquals(com.example.kingdom.core.Season.WINTER, com.example.kingdom.core.Season.fromMonth(12))
+        assertTrue(
+            "Summer crop multiplier should exceed winter crop multiplier",
+            com.example.kingdom.core.Season.SUMMER.cropMultiplier > com.example.kingdom.core.Season.WINTER.cropMultiplier,
+        )
+        assertTrue(
+            "Autumn hunting multiplier should exceed winter hunting multiplier",
+            com.example.kingdom.core.Season.AUTUMN.huntMultiplier > com.example.kingdom.core.Season.WINTER.huntMultiplier,
+        )
+    }
+
+    @Test
+    fun diplomacyActionsUpdateRelationsResourcesAndRaidMultiplier() {
+        val initial = com.example.kingdom.diplomacy.DiplomacySystem.initialKingdoms()
+        val stock = ResourceStock(gold = 250, wood = 20, stone = 20, iron = 5)
+        val baseRaidMult = com.example.kingdom.diplomacy.DiplomacySystem.raidIntervalMultiplier(initial)
+
+        // Gift improves Sistan relation and deducts 60 gold
+        val gifted = com.example.kingdom.diplomacy.DiplomacySystem.applyAction(
+            kingdoms = initial,
+            kingdomId = "sistan",
+            action = com.example.kingdom.diplomacy.DiplomacyAction.GIFT,
+            resources = stock,
+            storageCap = 500,
+            hasDiplomacyTech = true,
+        )
+        assertTrue(gifted.success)
+        assertEquals(190, gifted.resources.gold)
+        val sistanAfterGift = gifted.kingdoms.first { it.id == "sistan" }
+        assertTrue("Gift with tech should boost relation by 25", sistanAfterGift.relation >= 60)
+
+        // Alliance with Sistan slows raids and adds trade gold bonus
+        val allied = com.example.kingdom.diplomacy.DiplomacySystem.applyAction(
+            kingdoms = gifted.kingdoms,
+            kingdomId = "sistan",
+            action = com.example.kingdom.diplomacy.DiplomacyAction.ALLIANCE,
+            resources = gifted.resources,
+            storageCap = 500,
+        )
+        assertTrue(allied.success)
+        assertEquals(
+            com.example.kingdom.diplomacy.DiplomaticStatus.ALLY,
+            allied.kingdoms.first { it.id == "sistan" }.status,
+        )
+        val alliedRaidMult = com.example.kingdom.diplomacy.DiplomacySystem.raidIntervalMultiplier(allied.kingdoms)
+        assertTrue("Alliances must slow down raid frequency", alliedRaidMult > baseRaidMult)
+        assertTrue(
+            "Allied kingdom should grant positive passive trade bonus",
+            com.example.kingdom.diplomacy.DiplomacySystem.tradeGoldBonus(allied.kingdoms) > 0,
+        )
+    }
+
+    @Test
+    fun worldEventsApplyRealResourceAndHappinessChanges() {
+        val stock = ResourceStock(gold = 100, wood = 10, stone = 10, iron = 2, wheat = 10)
+        val bld = BuildingEntity(
+            id = 1,
+            type = BuildingType.HOUSE,
+            faction = Faction.PLAYER,
+            x = 5,
+            y = 5,
+            hp = 200,
+            maxHp = 200,
+        )
+        val caravan = com.example.kingdom.world.WorldEventSystem.applyEventImmediate(
+            type = com.example.kingdom.world.WorldEventType.MERCHANT_CARAVAN,
+            resources = stock,
+            buildings = listOf(bld),
+            storageCap = 500,
+            hasRoadsTech = true,
+        )
+        assertTrue("Caravan should increase gold", caravan.resources.gold > stock.gold)
+        assertTrue("Caravan should increase wood", caravan.resources.wood > stock.wood)
+
+        val fire = com.example.kingdom.world.WorldEventSystem.applyEventImmediate(
+            type = com.example.kingdom.world.WorldEventType.MINOR_FIRE,
+            resources = stock,
+            buildings = listOf(bld),
+            storageCap = 500,
+        )
+        assertTrue("Minor fire should damage a player building", fire.buildings.first().hp < bld.hp)
+
+        val sickNoTech = com.example.kingdom.world.WorldEventSystem.applyEventImmediate(
+            type = com.example.kingdom.world.WorldEventType.MILD_SICKNESS,
+            resources = stock,
+            buildings = listOf(bld),
+            storageCap = 500,
+            hasInfirmaryTech = false,
+        )
+        val sickWithTech = com.example.kingdom.world.WorldEventSystem.applyEventImmediate(
+            type = com.example.kingdom.world.WorldEventType.MILD_SICKNESS,
+            resources = stock,
+            buildings = listOf(bld),
+            storageCap = 500,
+            hasInfirmaryTech = true,
+        )
+        assertTrue(
+            "Royal infirmary tech should mitigate sickness happiness loss",
+            sickWithTech.happinessDelta > sickNoTech.happinessDelta,
+        )
+    }
+
+    @Test
+    fun wildlifePredatorPreySteeringAvoidsPitchMarsh() {
+        val size = GameConstants.MAP_SIZE
+        val tiles = Array(size) { y ->
+            Array(size) { x ->
+                com.example.kingdom.core.TileData(x = x, y = y, terrain = TerrainType.GRASS)
+            }
+        }
+        val wolf = com.example.kingdom.core.AnimalEntity(
+            id = 1,
+            type = com.example.kingdom.core.AnimalType.WOLF,
+            x = 10.5f,
+            y = 10.5f,
+            targetX = 10.5f,
+            targetY = 10.5f,
+            speed = 1.2f,
+        )
+        val sheep = com.example.kingdom.core.AnimalEntity(
+            id = 2,
+            type = com.example.kingdom.core.AnimalType.SHEEP,
+            x = 12.5f,
+            y = 10.5f,
+            targetX = 12.5f,
+            targetY = 10.5f,
+            speed = 0.8f,
+        )
+        // Put pitch marsh further right to ensure fleeing sheep never steps onto it
+        tiles[10][14] = tiles[10][14].copy(terrain = TerrainType.PITCH_MARSH)
+        val updated = com.example.kingdom.ai.KingdomAi.updateWildlife(0.25f, listOf(wolf, sheep), tiles)
+        val wolfAfter = updated.first { it.id == 1 }
+        val sheepAfter = updated.first { it.id == 2 }
+        assertTrue("Wolf should move closer to nearby sheep", wolfAfter.x > wolf.x)
+        org.junit.Assert.assertNotEquals(
+            "Sheep must never step into PITCH_MARSH even when fleeing",
+            TerrainType.PITCH_MARSH,
+            tiles[sheepAfter.y.toInt()][sheepAfter.x.toInt()].terrain,
+        )
+    }
+
+    @Test
+    fun combatAwardsXpAndRanksUpWithMoraleScaling() {
+        val rookie = UnitEntity(1, UnitType.SWORDSMAN, Faction.PLAYER, 5f, 5f, 100, 100, morale = 80, xp = 0, rank = 0)
+        val afterHit = CombatSystem.awardXp(rookie, 10)
+        assertEquals(10, afterHit.xp)
+        assertEquals(0, afterHit.rank)
+
+        val veteran = CombatSystem.awardXp(afterHit, 25)
+        assertEquals(35, veteran.xp)
+        assertEquals(1, veteran.rank)
+        assertTrue("Ranking up should boost unit morale", veteran.morale > afterHit.morale)
+
+        val elite = CombatSystem.awardXp(veteran, 120)
+        assertEquals(3, elite.rank)
+    }
+
+    @Test
+    fun repairCostScalesWithMissingHp() {
+        val fullKeep = BuildingEntity(1, BuildingType.KEEP, Faction.PLAYER, 5, 5, 1000, 1000)
+        val halfKeep = fullKeep.copy(hp = 500)
+        val critKeep = fullKeep.copy(hp = 100)
+
+        val costFull = com.example.kingdom.ui.GameViewModel.repairCostFor(fullKeep)
+        val costHalf = com.example.kingdom.ui.GameViewModel.repairCostFor(halfKeep)
+        val costCrit = com.example.kingdom.ui.GameViewModel.repairCostFor(critKeep)
+
+        assertEquals(Triple(0, 0, 0), costFull)
+        assertTrue("Critical damage must cost more gold than half damage", costCrit.first > costHalf.first)
+        assertTrue("Critical damage must cost more stone than half damage", costCrit.third > costHalf.third)
+    }
+
+    @Test
+    fun saveDtoBackwardsCompatibleDefaultsDeserializeCleanly() {
+        val moshi = com.squareup.moshi.Moshi.Builder()
+            .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+            .build()
+        val adapter = moshi.adapter(com.example.kingdom.save.KingdomSaveDto::class.java)
+        // Legacy JSON missing new optional fields: monthNumber, yearNumber, kingdoms, fortUpgradeLevel, morale, xp, rank
+        val legacyJson = """
+            {
+              "schemaVersion": 2,
+              "mapSeed": 12345,
+              "resources": {"gold": 150, "wood": 40, "stone": 20},
+              "population": 8,
+              "happiness": 75,
+              "taxLevel": "LOW",
+              "dayNumber": 4,
+              "timeOfDay": 0.4,
+              "enemyWavesDefeated": 1,
+              "waveIndex": 1,
+              "nextWaveTimer": 60.0,
+              "buildingsConstructed": 5,
+              "unitsTrained": 3,
+              "enemiesDefeated": 2,
+              "tradesCompleted": 1,
+              "unlockedTechIds": ["crop_rotation"],
+              "unlockedAchievementIds": [],
+              "quests": [],
+              "buildings": [
+                {"id": 1, "type": "KEEP", "faction": "PLAYER", "x": 10, "y": 10, "hp": 800, "maxHp": 1000, "level": 1, "buildProgress": 1.0}
+              ],
+              "units": [
+                {"id": 2, "type": "SWORDSMAN", "faction": "PLAYER", "x": 11.5, "y": 10.5, "hp": 100, "maxHp": 100}
+              ],
+              "exploredCoords": []
+            }
+        """.trimIndent()
+        val dto = adapter.fromJson(legacyJson)
+        assertNotNull("Legacy save should deserialize without error", dto)
+        assertEquals(1, dto!!.monthNumber)
+        assertEquals(1184, dto.yearNumber)
+        assertTrue(dto.kingdoms.isEmpty())
+        assertEquals(0, dto.buildings.first().fortUpgradeLevel)
+        assertEquals(80, dto.units.first().morale)
+        assertEquals(0, dto.units.first().xp)
+        assertEquals(0, dto.units.first().rank)
+    }
 }

@@ -231,9 +231,9 @@ fun ResourceBar(
                 // Day/Night & Wave Timer
                 ResourceChip(
                     icon = if (isNight) Icons.Filled.NightsStay else Icons.Filled.WbSunny,
-                    value = "روز ${stats.dayNumber}",
+                    value = "${stats.season.titleFa} • روز ${stats.dayNumber}",
                     tint = if (isNight) Color(0xFF8FB8F0) else BrightGold,
-                    contentDesc = "روز و شب",
+                    contentDesc = "فصل و روز",
                 )
                 if (state.selectedMode != GameMode.SANDBOX) {
                     ResourceChip(

@@ -46,6 +46,10 @@ import com.example.kingdom.core.UnitType
 import com.example.kingdom.core.WorkerTaskState
 import com.example.kingdom.core.WorldChunk
 import com.example.kingdom.core.WorldStats
+import com.example.kingdom.diplomacy.DiplomacyAction
+import com.example.kingdom.diplomacy.DiplomacySystem
+import com.example.kingdom.diplomacy.DiplomaticStatus
+import com.example.kingdom.diplomacy.NeighborKingdom
 import com.example.kingdom.economy.EconomySystem
 import com.example.kingdom.military.CombatSystem
 import com.example.kingdom.military.Pathfinder
@@ -56,6 +60,7 @@ import com.example.kingdom.save.KingdomSaveDto
 import com.example.kingdom.save.SaveRepository
 import com.example.kingdom.save.SaveSlotSummary
 import com.example.kingdom.save.SavedBuildingDto
+import com.example.kingdom.save.SavedKingdomDto
 import com.example.kingdom.save.SavedQuestDto
 import com.example.kingdom.save.SavedUnitDto
 import com.example.kingdom.store.CheatCode
@@ -64,8 +69,10 @@ import com.example.kingdom.store.StoreBillingManager
 import com.example.kingdom.store.StoreCatalog
 import com.example.kingdom.store.StoreReward
 import com.example.kingdom.store.StoreState
+import com.example.kingdom.world.ActiveWorldEvent
 import com.example.kingdom.world.CameraState
 import com.example.kingdom.world.IsometricMath
+import com.example.kingdom.world.WorldEventSystem
 import com.example.kingdom.world.WorldMapGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,7 +90,7 @@ import kotlin.math.hypot
 
 enum class AppScreen { MENU, GAME }
 
-enum class ActivePanel { NONE, BUILD, ARMY, INFO, MARKET, TECH, QUESTS, PAUSE, SAVES, SETTINGS, HELP, ADVISOR, LEDGER, ABOUT, STOCKPILE, GRANARY, ARMOURY, KEEP, STORE, GALLERY }
+enum class ActivePanel { NONE, BUILD, ARMY, INFO, MARKET, TECH, QUESTS, PAUSE, SAVES, SETTINGS, HELP, ADVISOR, LEDGER, ABOUT, STOCKPILE, GRANARY, ARMOURY, KEEP, STORE, GALLERY, DIPLOMACY, ONLINE }
 
 data class GameUiState(
     val screen: AppScreen = AppScreen.MENU,
@@ -131,6 +138,8 @@ data class GameUiState(
     val nextWaveSecondsLeft: Int = 95,
     val statusBannerFa: String? = null,
     val statusBannerTick: Long = 0L,
+    val neighborKingdoms: List<NeighborKingdom> = DiplomacySystem.initialKingdoms(),
+    val activeWorldEvent: ActiveWorldEvent? = null,
 ) {
     val selectedBuilding: BuildingEntity?
         get() = selectedBuildingId?.let { id -> buildings.firstOrNull { it.id == id } }
@@ -1014,6 +1023,70 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         showBanner("«${b.type.titleFa}» به سطح ${b.level + 1} ارتقا یافت!")
     }
 
+    fun repairSelectedBuilding() {
+        val state = _uiState.value
+        val b = state.selectedBuilding ?: return
+        if (b.faction != Faction.PLAYER || !b.isComplete || b.hp >= b.maxHp) return
+        val (goldCost, woodCost, stoneCost) = repairCostFor(b)
+        val r = state.resources
+        if (r.gold < goldCost || r.wood < woodCost || r.stone < stoneCost) {
+            showBanner("برای تعمیر به $goldCost طلا، $woodCost چوب و $stoneCost سنگ نیاز است.")
+            return
+        }
+        audio.play(SoundEffect.HAMMER)
+        _uiState.update { cur ->
+            cur.copy(
+                resources = cur.resources.copy(
+                    gold = cur.resources.gold - goldCost,
+                    wood = cur.resources.wood - woodCost,
+                    stone = cur.resources.stone - stoneCost,
+                ),
+                buildings = cur.buildings.map { if (it.id == b.id) it.copy(hp = it.maxHp) else it },
+                floatingTexts = cur.floatingTexts + FloatingText(nextId(), "تعمیر شد!", b.x + 0.5f, b.y + 0.5f, 1.4f, 1.4f, true),
+            )
+        }
+        showBanner("«${b.type.titleFa}» به‌طور کامل تعمیر شد!")
+    }
+
+    fun performDiplomacyAction(kingdomId: String, action: DiplomacyAction) {
+        val state = _uiState.value
+        val outcome = DiplomacySystem.applyAction(
+            kingdoms = state.neighborKingdoms,
+            kingdomId = kingdomId,
+            action = action,
+            resources = state.resources,
+            storageCap = state.storageCap,
+            hasDiplomacyTech = "royal_diplomacy" in state.unlockedTechIds,
+        )
+        if (outcome.success) {
+            audio.play(if (action == DiplomacyAction.DECLARE_WAR) SoundEffect.HORN else SoundEffect.BELL)
+        }
+        _uiState.update { cur ->
+            cur.copy(
+                neighborKingdoms = outcome.kingdoms,
+                resources = outcome.resources,
+                events = (listOf(KingdomEvent(nextId(), outcome.messageFa, elapsedGameSeconds, outcome.isWarning)) + cur.events).take(14),
+            )
+        }
+        showBanner(outcome.messageFa)
+    }
+
+    companion object {
+        /** Proportional repair cost (gold, wood, stone) scaled to missing HP ratio. */
+        fun repairCostFor(b: BuildingEntity): Triple<Int, Int, Int> {
+            val missingRatio = ((b.maxHp - b.hp).coerceAtLeast(0).toFloat() / b.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+            if (missingRatio <= 0f) return Triple(0, 0, 0)
+            val gold = (12 + (missingRatio * 38f).toInt())
+            val wood = (4 + (missingRatio * 14f).toInt())
+            val stone = if (BuildingCatalog.isWallOrTower(b.type) || BuildingCatalog.isKeep(b.type)) {
+                (4 + (missingRatio * 18f).toInt())
+            } else {
+                (missingRatio * 8f).toInt()
+            }
+            return Triple(gold, wood, stone)
+        }
+    }
+
     fun upgradeKeepBranch(branch: KeepUpgradeBranch) {
         val state = _uiState.value
         val keep = state.selectedBuilding?.takeIf { it.faction == Faction.PLAYER && BuildingCatalog.isKeep(it.type) }
@@ -1189,6 +1262,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) { saveRepo.deleteSlot(slotId) }
     }
 
+    fun buildCurrentSaveDto(): KingdomSaveDto? {
+        val state = _uiState.value
+        return if (state.hasActiveMatch) buildSaveDto(state) else null
+    }
+
+    fun importCloudSaveDto(dto: KingdomSaveDto) {
+        applySaveDto(dto)
+        showBanner("ذخیره ابری با موفقیت بازیابی شد.")
+        ensureLoopRunning()
+    }
+
     fun updateSettings(newSettings: GameSettings) {
         val cleaned = newSettings.copy(
             fogOfWarEnabled = true,
@@ -1217,27 +1301,40 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         sku: String,
         signedData: String,
         signature: String,
-        gateway: PaymentGateway,
+        gateway: PaymentGateway = PaymentGateway.BAZAAR,
     ): Boolean {
         val verified = StoreBillingManager.verifyPurchaseSignature(gateway, signedData, signature)
         _pendingBillingSku.value = null
         if (!verified) {
-            showBanner("اعتبارسنجی امضای خرید درگاه ${gateway.titleFa} ناموفق بود.")
+            showBanner("اعتبارسنجی امضای خرید کافه‌بازار ناموفق بود.")
             return false
         }
-        completeStorePurchase(sku = sku, isSandbox = false)
+        val token = StoreBillingManager.extractPurchaseToken(signedData)
+        if (token.isNotBlank() && storeState.value.hasProcessedToken(token)) {
+            showBanner("این تراکنش قبلاً ثبت و اعمال شده است.")
+            return false
+        }
+        val product = StoreCatalog.bySku(sku)
+        completeStorePurchase(sku = sku, purchaseToken = token)
+        if (product?.isConsumable == true && token.isNotBlank()) {
+            StoreBillingManager.consumePurchaseToken(getApplication(), token)
+        }
         return true
     }
 
-    fun completeStorePurchase(sku: String, isSandbox: Boolean = false): String {
+    fun completeStorePurchase(sku: String, isSandbox: Boolean = false, purchaseToken: String = ""): String {
         val product = StoreCatalog.bySku(sku) ?: return "محصول یافت نشد."
         val current = storeState.value
+        if (purchaseToken.isNotBlank() && current.hasProcessedToken(purchaseToken)) {
+            return "این تراکنش قبلاً ثبت شده است."
+        }
         if (!product.isConsumable && current.isOwned(product.sku)) {
             return "این قابلیت قبلاً خریداری شده است."
         }
         val reward = product.reward
         val activeMatch = _uiState.value.hasActiveMatch
         val nextOwned = if (!product.isConsumable) current.ownedNonConsumables + product.sku else current.ownedNonConsumables
+        val nextTokens = if (purchaseToken.isNotBlank()) current.processedPurchaseTokens + purchaseToken else current.processedPurchaseTokens
 
         val hasMatchItems = reward.wood > 0 || reward.stone > 0 || reward.iron > 0 || reward.pitch > 0 ||
             reward.bread > 0 || reward.apple > 0 || reward.cheese > 0 || reward.meat > 0 ||
@@ -1252,6 +1349,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ownedNonConsumables = nextOwned,
             vaultGold = nextVaultGold,
             pendingItemSkus = nextPendingSkus,
+            processedPurchaseTokens = nextTokens,
             totalPurchases = current.totalPurchases + 1,
         )
         viewModelScope.launch(Dispatchers.IO) { saveRepo.updateStoreState(updatedStore) }
@@ -1260,11 +1358,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             applyStoreRewardToCurrentMatch(reward, product.titleFa)
         }
         audio.play(SoundEffect.VICTORY)
-        val suffix = if (isSandbox) " (آزمایشی)" else ""
         val message = when {
-            activeMatch -> "${product.titleFa}$suffix فعال شد و پاداش به بازی فعلی اضافه گردید."
-            reward.gold > 0 || hasMatchItems -> "${product.titleFa}$suffix خریداری شد؛ پاداش در خزانه ذخیره شد و درون بازی قابل دریافت است."
-            else -> "${product.titleFa}$suffix با موفقیت فعال شد!"
+            activeMatch -> "${product.titleFa} فعال شد و پاداش به بازی فعلی اضافه گردید."
+            reward.gold > 0 || hasMatchItems -> "${product.titleFa} خریداری شد؛ پاداش در خزانه ذخیره شد و درون بازی قابل دریافت است."
+            else -> "${product.titleFa} با موفقیت فعال شد!"
         }
         showBanner(message)
         return message
@@ -1940,7 +2037,34 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val nt = stats.timeOfDay + dt / GameConstants.DAY_DURATION_SECONDS
-        stats = stats.copy(timeOfDay = if (nt >= 1f) nt - 1f else nt, dayNumber = if (nt >= 1f) stats.dayNumber + 1 else stats.dayNumber)
+        val dayAdvanced = nt >= 1f
+        stats = stats.copy(timeOfDay = if (dayAdvanced) nt - 1f else nt, dayNumber = if (dayAdvanced) stats.dayNumber + 1 else stats.dayNumber)
+        var activeWorldEvent = cur.activeWorldEvent
+        if (dayAdvanced) {
+            if (activeWorldEvent != null) {
+                val left = activeWorldEvent.daysRemaining - 1
+                activeWorldEvent = if (left > 0) activeWorldEvent.copy(daysRemaining = left) else null
+            }
+            if (activeWorldEvent == null) {
+                val rolled = WorldEventSystem.rollSeasonalEvent(stats.season, stats.dayNumber, cur.mapSeed)
+                if (rolled != null) {
+                    val outcomeEv = WorldEventSystem.applyEventImmediate(
+                        type = rolled,
+                        resources = resources,
+                        buildings = buildings,
+                        storageCap = storageCap,
+                        hasInfirmaryTech = "royal_infirmary" in cur.unlockedTechIds,
+                        hasRoadsTech = "royal_roads" in cur.unlockedTechIds,
+                    )
+                    activeWorldEvent = outcomeEv.event
+                    resources = outcomeEv.resources
+                    buildings = outcomeEv.buildings
+                    stats = stats.copy(happiness = (stats.happiness + outcomeEv.happinessDelta).coerceIn(5, 100))
+                    events.add(0, KingdomEvent(nextId(), outcomeEv.messageFa, elapsedGameSeconds, isWarning = !rolled.isPositive))
+                    showBanner(outcomeEv.messageFa)
+                }
+            }
+        }
 
         val combat = CombatSystem.tick(dt, units, buildings, cur.projectiles, cur.tiles, cur.unlockedTechIds, ::nextId, ::nextId)
         units = combat.units
@@ -2204,6 +2328,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 unlockedTechIds = cur.unlockedTechIds,
                 nextFloatingId = ::nextId,
                 skipJobProduction = true,
+                eventCropModifier = activeWorldEvent?.type?.cropModifier ?: 1.0f,
+                diplomacyTradeBonus = DiplomacySystem.tradeGoldBonus(cur.neighborKingdoms),
             )
             resources = eco.resources
             stats = eco.stats
@@ -2288,11 +2414,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 audio.play(SoundEffect.HORN)
                 units = units + aiDecision.spawnedUnits
                 waveIndex++
-                nextWaveTimer = when (cur.selectedMode) {
+                val baseInterval = when (cur.selectedMode) {
                     GameMode.SURVIVAL -> (55f - waveIndex * 3f).coerceAtLeast(38f)
                     GameMode.PEACE_DEFENSE -> 125f
                     else -> (95f - waveIndex * 4f).coerceAtLeast(42f)
                 }
+                nextWaveTimer = (baseInterval * DiplomacySystem.raidIntervalMultiplier(cur.neighborKingdoms)).coerceAtLeast(30f)
                 aiDecision.eventMessageFa?.let {
                     events.add(0, KingdomEvent(nextId(), it, elapsedGameSeconds, isWarning = true))
                     showBanner(it)
@@ -2357,6 +2484,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 events = events.take(14),
                 outcome = outcome,
                 nextWaveSecondsLeft = nextWaveTimer.toInt().coerceAtLeast(0),
+                activeWorldEvent = activeWorldEvent,
                 renderTick = it.renderTick + 1L,
             )
         }
@@ -2526,10 +2654,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             unlockedTechIds = state.unlockedTechIds.toList(),
             unlockedAchievementIds = state.achievements.filter { it.unlocked }.map { it.id },
             quests = state.quests.map { SavedQuestDto(it.id, it.current, it.completed, it.claimed) },
-            buildings = state.buildings.map { SavedBuildingDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress, it.isOpen) },
-            units = state.units.map { SavedUnitDto(it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp) },
+            buildings = state.buildings.map {
+                SavedBuildingDto(
+                    it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress, it.isOpen,
+                    it.fortUpgradeLevel, it.treasuryUpgradeLevel, it.hallUpgradeLevel,
+                )
+            },
+            units = state.units.map {
+                SavedUnitDto(
+                    it.id, it.type.name, it.faction.name, it.x, it.y, it.hp, it.maxHp,
+                    it.morale, it.xp, it.rank,
+                )
+            },
             exploredCoords = explored,
             felledStumps = state.felledStumps.toList(),
+            monthNumber = state.stats.monthNumber,
+            yearNumber = state.stats.yearNumber,
+            kingdoms = state.neighborKingdoms.map { SavedKingdomDto(it.id, it.relation, it.status.name) },
         )
     }
 
@@ -2543,10 +2684,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (WorldMapGenerator.isInBounds(x, y)) baseTiles[y][x] = baseTiles[y][x].copy(fog = FogState.SHROUDED)
         }
         val buildings = dto.buildings.map {
-            BuildingEntity(it.id, runCatching { BuildingType.valueOf(it.type) }.getOrDefault(BuildingType.HOUSE), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress, isOpen = it.isOpen)
+            BuildingEntity(
+                it.id,
+                runCatching { BuildingType.valueOf(it.type) }.getOrDefault(BuildingType.HOUSE),
+                runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER),
+                it.x, it.y, it.hp, it.maxHp, it.level, it.buildProgress,
+                fortUpgradeLevel = it.fortUpgradeLevel,
+                treasuryUpgradeLevel = it.treasuryUpgradeLevel,
+                hallUpgradeLevel = it.hallUpgradeLevel,
+                isOpen = it.isOpen,
+            )
         }
         val units = dto.units.map {
-            UnitEntity(it.id, runCatching { UnitType.valueOf(it.type) }.getOrDefault(UnitType.SWORDSMAN), runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER), it.x, it.y, it.hp, it.maxHp)
+            UnitEntity(
+                it.id,
+                runCatching { UnitType.valueOf(it.type) }.getOrDefault(UnitType.SWORDSMAN),
+                runCatching { Faction.valueOf(it.faction) }.getOrDefault(Faction.PLAYER),
+                it.x, it.y, it.hp, it.maxHp,
+                morale = it.morale,
+                xp = it.xp,
+                rank = it.rank,
+            )
+        }
+        val savedKingdoms = dto.kingdoms.associateBy { it.id }
+        val restoredKingdoms = DiplomacySystem.initialKingdoms().map { k ->
+            val s = savedKingdoms[k.id]
+            if (s != null) {
+                k.copy(
+                    relation = s.relation.coerceIn(-100, 100),
+                    status = runCatching { DiplomaticStatus.valueOf(s.status) }.getOrDefault(k.status),
+                )
+            } else k
         }
         val restoredGateProgress = buildings
             .filter { BuildingCatalog.isGate(it.type) }
@@ -2580,6 +2748,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 taxLevel = runCatching { TaxLevel.valueOf(dto.taxLevel) }.getOrDefault(TaxLevel.LOW),
                 rationLevel = runCatching { RationLevel.valueOf(dto.rationLevel) }.getOrDefault(RationLevel.NORMAL),
                 dayNumber = dto.dayNumber,
+                monthNumber = dto.monthNumber.coerceIn(1, 12),
+                yearNumber = dto.yearNumber.coerceAtLeast(1),
                 timeOfDay = dto.timeOfDay,
                 enemyWavesDefeated = dto.enemyWavesDefeated,
                 buildingsConstructed = dto.buildingsConstructed,
@@ -2599,6 +2769,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             felledStumps = dto.felledStumps.toSet(),
             gateAnimProgress = restoredGateProgress,
             nextWaveSecondsLeft = nextWaveTimer.toInt(),
+            neighborKingdoms = restoredKingdoms,
         )
     }
 

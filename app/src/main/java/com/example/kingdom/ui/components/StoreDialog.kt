@@ -14,13 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.res.painterResource
-import coil.compose.AsyncImage
-import com.example.R
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +26,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
@@ -53,15 +47,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.kingdom.store.BillingLaunchResult
 import com.example.kingdom.store.PaymentGateway
 import com.example.kingdom.store.StoreBillingManager
@@ -87,9 +87,8 @@ import com.example.ui.theme.WalnutSurface
 fun StoreDialog(
     storeState: StoreState,
     hasActiveMatch: Boolean,
-    onSelectGateway: (PaymentGateway) -> Unit,
     onStartNativeBilling: (sku: String, gateway: PaymentGateway) -> Unit,
-    onCompletePurchase: (sku: String, isSandbox: Boolean) -> String,
+    onRecoverPurchase: (sku: String, signedData: String, signature: String) -> Boolean,
     onClaimVault: () -> String,
     onDismiss: () -> Unit,
 ) {
@@ -97,11 +96,11 @@ fun StoreDialog(
     val activity = context as? Activity
     var activeCategory by remember { mutableStateOf(StoreCategory.COINS) }
     var checkoutProduct by remember { mutableStateOf<StoreProduct?>(null) }
-    var sandboxNoticeFa by remember { mutableStateOf<String?>(null) }
+    var unavailableNoticeFa by remember { mutableStateOf<String?>(null) }
     var statusMessageFa by remember { mutableStateOf<String?>(null) }
 
-    val gatewayStatus = remember(context, storeState.selectedGateway) {
-        StoreBillingManager.detectStatus(context, storeState.selectedGateway)
+    val gatewayStatus = remember(context) {
+        StoreBillingManager.detectStatus(context, PaymentGateway.BAZAAR)
     }
     val products = remember(activeCategory) { StoreCatalog.byCategory(activeCategory) }
 
@@ -113,11 +112,10 @@ fun StoreDialog(
             tonalElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 385.dp)
+                .heightIn(max = 395.dp)
                 .testTag("store_dialog"),
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -141,7 +139,7 @@ fun StoreDialog(
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                "درگاه امن کافه‌بازار و مایکت",
+                                "پرداخت اختصاصی کافه‌بازار",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ParchmentMuted,
                             )
@@ -160,7 +158,6 @@ fun StoreDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Painted royal treasury vault banner
                     val treasuryPreview = if (LocalInspectionMode.current) {
                         painterResource(R.drawable.img_store_treasury_1798453980325)
                     } else null
@@ -172,11 +169,11 @@ fun StoreDialog(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(86.dp)
+                            .height(82.dp)
                             .clip(RoundedCornerShape(10.dp)),
                     )
 
-                    // Gateway switcher + live status badge
+                    // Cafe Bazaar official status strip + purchase recovery
                     Surface(
                         color = ObsidianWood.copy(alpha = 0.72f),
                         shape = RoundedCornerShape(10.dp),
@@ -192,79 +189,84 @@ fun StoreDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    "درگاه:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ParchmentMuted,
+                                Icon(
+                                    Icons.Filled.Security,
+                                    contentDescription = null,
+                                    tint = BrightGold,
+                                    modifier = Modifier.size(18.dp),
                                 )
-                                PaymentGateway.entries.forEach { gw ->
-                                    val selected = storeState.selectedGateway == gw
-                                    Surface(
-                                        onClick = { onSelectGateway(gw) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (selected) RoyalGold else WalnutElevated,
-                                        border = BorderStroke(1.dp, if (selected) BrightGold else StoneBorder),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("gateway_${gw.name.lowercase()}"),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Security,
-                                                contentDescription = null,
-                                                tint = if (selected) ObsidianWood else BrightGold,
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                            Text(
-                                                gw.titleFa,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (selected) ObsidianWood else ParchmentCream,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-                                    }
-                                }
+                                Text(
+                                    "درگاه رسمی کافه‌بازار",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ParchmentCream,
+                                    fontWeight = FontWeight.Bold,
+                                )
                                 Spacer(Modifier.weight(1f))
+                                OutlinedButton(
+                                    onClick = {
+                                        StoreBillingManager.queryOwnedPurchases(context) { list, err ->
+                                            if (err != null) {
+                                                statusMessageFa = err
+                                            } else if (list.isEmpty()) {
+                                                statusMessageFa = "خرید بازیابی‌نشده‌ای در کافه‌بازار یافت نشد."
+                                            } else {
+                                                var restored = 0
+                                                for (p in list) {
+                                                    if (onRecoverPurchase(p.sku, p.signedData, p.signature)) {
+                                                        restored++
+                                                    }
+                                                }
+                                                statusMessageFa = if (restored > 0) {
+                                                    "$restored خرید از کافه‌بازار بازیابی و فعال شد."
+                                                } else {
+                                                    "تمام خریدهای قبلی قبلاً ثبت شده‌اند."
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("restore_purchases_button"),
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" بازیابی خرید", style = MaterialTheme.typography.labelSmall)
+                                }
                                 IconButton(
                                     onClick = {
-                                        val ok = StoreBillingManager.openStorePage(context, storeState.selectedGateway)
+                                        val ok = StoreBillingManager.openStorePage(context, PaymentGateway.BAZAAR)
                                         if (!ok) {
-                                            statusMessageFa = "اپلیکیشن ${storeState.selectedGateway.titleFa} برای باز کردن صفحه یافت نشد."
+                                            statusMessageFa = "اپلیکیشن کافه‌بازار برای باز کردن صفحه یافت نشد."
                                         }
                                     },
                                     modifier = Modifier.testTag("open_market_page_button"),
                                 ) {
                                     Icon(
                                         Icons.Filled.OpenInNew,
-                                        contentDescription = "صفحه در فروشگاه",
+                                        contentDescription = "صفحه در کافه‌بازار",
                                         tint = BrightGold,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
                             Surface(
-                                color = if (gatewayStatus.isLiveMarket) HealthyGreen.copy(alpha = 0.16f) else RoyalGold.copy(alpha = 0.14f),
+                                color = if (gatewayStatus.isLiveMarket) HealthyGreen.copy(alpha = 0.16f) else AlertRed.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(
                                     0.8.dp,
-                                    if (gatewayStatus.isLiveMarket) HealthyGreen else BronzeHighlight,
+                                    if (gatewayStatus.isLiveMarket) HealthyGreen else AlertRed.copy(alpha = 0.7f),
                                 ),
                             ) {
                                 Text(
                                     gatewayStatus.labelFa,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (gatewayStatus.isLiveMarket) HealthyGreen else BrightGold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    color = if (gatewayStatus.isLiveMarket) HealthyGreen else ParchmentCream,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 )
                             }
                         }
                     }
 
-                    // Vault claim banner if player bought items from main menu
+                    // Vault claim banner
                     val hasVault = storeState.vaultGold > 0 || storeState.pendingItemSkus.isNotEmpty()
                     if (hasVault) {
                         Surface(
@@ -313,7 +315,6 @@ fun StoreDialog(
                         }
                     }
 
-                    // Feedback banner
                     statusMessageFa?.let { msg ->
                         Surface(
                             color = WalnutElevated,
@@ -370,7 +371,6 @@ fun StoreDialog(
                         }
                     }
 
-                    // Products list
                     products.forEach { product ->
                         val owned = !product.isConsumable && storeState.isOwned(product.sku)
                         StoreProductCard(
@@ -378,8 +378,8 @@ fun StoreDialog(
                             owned = owned,
                             onBuy = {
                                 statusMessageFa = null
+                                unavailableNoticeFa = null
                                 checkoutProduct = product
-                                sandboxNoticeFa = null
                             },
                         )
                     }
@@ -388,52 +388,44 @@ fun StoreDialog(
         }
     }
 
-    // Checkout confirmation modal
     checkoutProduct?.let { product ->
         CheckoutConfirmationDialog(
             product = product,
-            gateway = storeState.selectedGateway,
-            sandboxNoticeFa = sandboxNoticeFa,
+            unavailableNoticeFa = unavailableNoticeFa,
             onConfirmPay = {
-                if (sandboxNoticeFa != null) {
-                    statusMessageFa = onCompletePurchase(product.sku, true)
-                    checkoutProduct = null
-                    sandboxNoticeFa = null
-                } else {
-                    StoreBillingManager.preparePurchase(
-                        context = context,
-                        gateway = storeState.selectedGateway,
-                        product = product,
-                        developerPayload = "kingdom_${product.sku}_${System.currentTimeMillis()}",
-                    ) { result ->
-                        when (result) {
-                            is BillingLaunchResult.LaunchedNative -> {
-                                if (activity != null) {
-                                    onStartNativeBilling(product.sku, result.gateway)
-                                    val launched = StoreBillingManager.launchPendingIntent(activity, result.buyIntent)
-                                    if (!launched) {
-                                        statusMessageFa = "اجرای صفحه پرداخت ${result.gateway.titleFa} با خطا مواجه شد."
-                                    }
-                                    checkoutProduct = null
-                                } else {
-                                    statusMessageFa = "برای پرداخت مستقیم، دوباره از صفحه اصلی امتحان کنید."
-                                    checkoutProduct = null
+                StoreBillingManager.preparePurchase(
+                    context = context,
+                    gateway = PaymentGateway.BAZAAR,
+                    product = product,
+                    developerPayload = "kingdom_${product.sku}_${System.currentTimeMillis()}",
+                ) { result ->
+                    when (result) {
+                        is BillingLaunchResult.LaunchedNative -> {
+                            if (activity != null) {
+                                onStartNativeBilling(product.sku, result.gateway)
+                                val launched = StoreBillingManager.launchPendingIntent(activity, result.buyIntent)
+                                if (!launched) {
+                                    statusMessageFa = "اجرای صفحه پرداخت کافه‌بازار با خطا مواجه شد."
                                 }
-                            }
-                            is BillingLaunchResult.SandboxReady -> {
-                                sandboxNoticeFa = result.reasonFa
-                            }
-                            is BillingLaunchResult.Error -> {
-                                statusMessageFa = result.messageFa
+                                checkoutProduct = null
+                            } else {
+                                statusMessageFa = "برای پرداخت مستقیم، دوباره از صفحه اصلی امتحان کنید."
                                 checkoutProduct = null
                             }
+                        }
+                        is BillingLaunchResult.Unavailable -> {
+                            unavailableNoticeFa = result.reasonFa
+                        }
+                        is BillingLaunchResult.Error -> {
+                            statusMessageFa = result.messageFa
+                            checkoutProduct = null
                         }
                     }
                 }
             },
             onCancel = {
                 checkoutProduct = null
-                sandboxNoticeFa = null
+                unavailableNoticeFa = null
             },
         )
     }
@@ -564,8 +556,7 @@ private fun StoreProductCard(
 @Composable
 private fun CheckoutConfirmationDialog(
     product: StoreProduct,
-    gateway: PaymentGateway,
-    sandboxNoticeFa: String?,
+    unavailableNoticeFa: String?,
     onConfirmPay: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -586,7 +577,7 @@ private fun CheckoutConfirmationDialog(
                 ) {
                     Icon(Icons.Filled.Verified, contentDescription = null, tint = BrightGold)
                     Text(
-                        "تأیید خرید از ${gateway.titleFa}",
+                        "تأیید خرید از کافه‌بازار",
                         style = MaterialTheme.typography.titleMedium,
                         color = BrightGold,
                         fontWeight = FontWeight.Bold,
@@ -622,7 +613,7 @@ private fun CheckoutConfirmationDialog(
                         )
                     }
                 }
-                sandboxNoticeFa?.let { notice ->
+                unavailableNoticeFa?.let { notice ->
                     Surface(
                         color = AlertRed.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(8.dp),
@@ -630,7 +621,7 @@ private fun CheckoutConfirmationDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "$notice\nدر این حالت آزمایشی توسعه، پرداخت واقعی بانکی انجام نمی‌شود.",
+                            notice,
                             style = MaterialTheme.typography.labelSmall,
                             color = ParchmentCream,
                             modifier = Modifier.padding(8.dp),
@@ -645,20 +636,19 @@ private fun CheckoutConfirmationDialog(
                         onClick = onCancel,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("checkout_cancel_button"),
                     ) {
-                        Text("انصراف", color = ParchmentCream)
+                        Text(if (unavailableNoticeFa != null) "بستن" else "انصراف", color = ParchmentCream)
                     }
-                    Button(
-                        onClick = onConfirmPay,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (sandboxNoticeFa != null) HealthyGreen else RoyalGold,
-                            contentColor = ObsidianWood,
-                        ),
-                        modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("checkout_confirm_button"),
-                    ) {
-                        Text(
-                            if (sandboxNoticeFa != null) "تأیید خرید آزمایشی" else "پرداخت با ${gateway.titleFa}",
-                            fontWeight = FontWeight.Bold,
-                        )
+                    if (unavailableNoticeFa == null) {
+                        Button(
+                            onClick = onConfirmPay,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RoyalGold,
+                                contentColor = ObsidianWood,
+                            ),
+                            modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("checkout_confirm_button"),
+                        ) {
+                            Text("پرداخت با کافه‌بازار", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

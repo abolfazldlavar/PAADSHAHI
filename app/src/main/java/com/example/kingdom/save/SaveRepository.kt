@@ -81,12 +81,11 @@ class SaveRepository(
         StoreState(
             adsRemoved = prefs[KEY_STORE_ADS_REMOVED] ?: false,
             cheatsUnlocked = prefs[KEY_STORE_CHEATS_UNLOCKED] ?: false,
-            selectedGateway = runCatching {
-                PaymentGateway.valueOf(prefs[KEY_STORE_GATEWAY] ?: PaymentGateway.BAZAAR.name)
-            }.getOrDefault(PaymentGateway.BAZAAR),
+            selectedGateway = PaymentGateway.BAZAAR,
             ownedNonConsumables = prefs[KEY_STORE_OWNED] ?: emptySet(),
             vaultGold = prefs[KEY_STORE_VAULT_GOLD] ?: 0,
             pendingItemSkus = if (pendingCsv.isBlank()) emptyList() else pendingCsv.split(',').filter { it.isNotBlank() },
+            processedPurchaseTokens = prefs[KEY_STORE_TOKENS] ?: emptySet(),
             totalPurchases = prefs[KEY_STORE_TOTAL_PURCHASES] ?: 0,
         )
     }
@@ -148,6 +147,7 @@ class SaveRepository(
             prefs[KEY_STORE_OWNED] = state.ownedNonConsumables
             prefs[KEY_STORE_VAULT_GOLD] = state.vaultGold.coerceAtLeast(0)
             prefs[KEY_STORE_PENDING_SKUS] = state.pendingItemSkus.joinToString(",")
+            prefs[KEY_STORE_TOKENS] = state.processedPurchaseTokens
             prefs[KEY_STORE_TOTAL_PURCHASES] = state.totalPurchases.coerceAtLeast(0)
         }
     }
@@ -173,6 +173,7 @@ class SaveRepository(
         private val KEY_STORE_OWNED = stringSetPreferencesKey("store_owned_non_consumables")
         private val KEY_STORE_VAULT_GOLD = intPreferencesKey("store_vault_gold")
         private val KEY_STORE_PENDING_SKUS = stringPreferencesKey("store_pending_skus")
+        private val KEY_STORE_TOKENS = stringSetPreferencesKey("store_processed_tokens")
         private val KEY_STORE_TOTAL_PURCHASES = intPreferencesKey("store_total_purchases")
     }
 }

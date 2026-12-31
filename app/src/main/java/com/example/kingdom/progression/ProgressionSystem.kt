@@ -41,6 +41,30 @@ object ProgressionSystem {
             descriptionFa = "رضایت عمومی مردم به‌صورت دائمی +۸ بیشتر می‌شود.",
             goldCost = 150,
         ),
+        TechItem(
+            id = "fort_masonry",
+            titleFa = "مهندسی حصار",
+            descriptionFa = "استحکام دیوارها و برج‌ها در برابر حملات ۲۰٪ افزایش می‌یابد.",
+            goldCost = 190, stoneCost = 55,
+        ),
+        TechItem(
+            id = "royal_roads",
+            titleFa = "راه و ارابه",
+            descriptionFa = "درآمد بازار و تجارت کاروان‌ها ۲۰٪ بیشتر می‌شود.",
+            goldCost = 165, woodCost = 45, stoneCost = 30,
+        ),
+        TechItem(
+            id = "royal_diplomacy",
+            titleFa = "دیپلماسی سلطنتی",
+            descriptionFa = "اثربخشی هدایا و پیمان‌ها با پادشاهی‌های همسایه ۲۵٪ افزایش می‌یابد.",
+            goldCost = 175,
+        ),
+        TechItem(
+            id = "royal_infirmary",
+            titleFa = "دارالشفای شاهی",
+            descriptionFa = "سلامت عمومی و رضایت مردم +۶ بیشتر شده و اثر بیماری کاهش می‌یابد.",
+            goldCost = 160, woodCost = 30,
+        ),
     )
 
     fun initialQuests(): List<QuestItem> = listOf(

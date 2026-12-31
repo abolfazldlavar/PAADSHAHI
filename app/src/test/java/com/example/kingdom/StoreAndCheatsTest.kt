@@ -51,9 +51,12 @@ class StoreAndCheatsTest {
     }
 
     @Test
-    fun paymentGatewaysMatchBazaarAndMyketPackages() {
+    fun paymentGatewayIsBazaarOnlyAndTracksTokens() {
+        assertEquals(listOf(PaymentGateway.BAZAAR), PaymentGateway.entries)
         assertEquals("com.farsitel.bazaar", PaymentGateway.BAZAAR.packageName)
-        assertEquals("ir.mservices.market", PaymentGateway.MYKET.packageName)
+        val state = StoreState(processedPurchaseTokens = setOf("tok_abc"))
+        assertTrue(state.hasProcessedToken("tok_abc"))
+        assertFalse(state.hasProcessedToken("tok_new"))
     }
 
     @Test

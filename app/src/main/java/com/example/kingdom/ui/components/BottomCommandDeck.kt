@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Deselect
@@ -555,6 +556,7 @@ fun BuildingInfoCard(
     onMove: () -> Unit,
     onDemolish: () -> Unit,
     onToggleGate: (Int) -> Unit = {},
+    onRepair: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -673,6 +675,26 @@ fun BuildingInfoCard(
                             text = if (b.isOpen) "بستن دروازه (باز است)" else "باز کردن دروازه (بسته است)",
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                }
+                if (b.hp < b.maxHp) {
+                    val (rg, rw, rs) = com.example.kingdom.ui.GameViewModel.repairCostFor(b)
+                    val costParts = buildList {
+                        add("$rg طلا")
+                        if (rw > 0) add("$rw چوب")
+                        if (rs > 0) add("$rs سنگ")
+                    }.joinToString(" / ")
+                    Button(
+                        onClick = onRepair,
+                        colors = ButtonDefaults.buttonColors(containerColor = HealthyGreen, contentColor = ObsidianWood),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("repair_building_button"),
+                    ) {
+                        Icon(Icons.Filled.Build, contentDescription = "تعمیر ساختمان", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تعمیر ($costParts)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

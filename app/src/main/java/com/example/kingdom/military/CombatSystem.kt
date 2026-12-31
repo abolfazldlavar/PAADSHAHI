@@ -65,6 +65,7 @@ object CombatSystem {
         val hasPoleturner = buildings.any { it.faction == Faction.PLAYER && it.type == BuildingType.POLETURNER && it.isComplete }
         val hasSteelTech = "steel_forging" in unlockedTechIds
         val hasFletching = "longbow_fletching" in unlockedTechIds
+        val hasFortMasonry = "fort_masonry" in unlockedTechIds
 
         val playerDmgMult = 1f + (if (hasBlacksmith) 0.15f else 0f) + (if (hasSteelTech) 0.25f else 0f)
         val playerArmorBonus = (if (hasArmourer) 2 else 0) + (if (hasSteelTech) 2 else 0)
@@ -125,8 +126,10 @@ object CombatSystem {
                     (if (isRanged && onWall) 1.8f else 0f)
                 val cdMult = if (u.faction == Faction.PLAYER && isRanged && hasFletcher) 0.85f else 1f
                 val poleBonus = if (u.faction == Faction.PLAYER && hasPoleturner && (u.type == UnitType.SPEARMAN || u.type == UnitType.PIKEMAN)) 1.18f else 1f
-                val dmgMult = (if (u.faction == Faction.PLAYER) playerDmgMult else 1f) * poleBonus
-                val finalDmg = (spec.damage * dmgMult).toInt()
+                val moraleMult = (0.85f + (u.morale.coerceIn(0, 100) / 100f) * 0.30f)
+                val rankMult = 1f + (u.rank.coerceIn(0, 3) * 0.10f)
+                val dmgMult = (if (u.faction == Faction.PLAYER) playerDmgMult else 1f) * poleBonus * moraleMult * rankMult
+                val finalDmg = (spec.damage * dmgMult).toInt().coerceAtLeast(2)
 
                 var targetUnit = u.targetUnitId?.let { unitMap[it] }?.takeIf { it.faction != u.faction && it.faction != Faction.NEUTRAL }
                 if (targetUnit == null && u.order != UnitOrderType.MOVE) {
@@ -171,8 +174,13 @@ object CombatSystem {
                                 if (newHp <= 0) {
                                     unitMap.remove(targetUnit.id)
                                     if (targetUnit.faction == Faction.ENEMY) enemiesKilled++
+                                    u = awardXp(u, 25)
+                                    if (u.rank > (unitMap[u.id]?.rank ?: u.rank)) {
+                                        floats.add(FloatingText(nextFloatingId(), "ارتقا رتبه!", u.x, u.y, 1.0f, 1.0f, true))
+                                    }
                                 } else {
                                     unitMap[targetUnit.id] = targetUnit.copy(hp = newHp)
+                                    u = awardXp(u, 6)
                                 }
                             }
                         }
@@ -222,8 +230,12 @@ object CombatSystem {
                                         )
                                     )
                                 } else {
-                                    val newHp = targetBld.hp - dealt
-                                    floats.add(FloatingText(nextFloatingId(), "-$dealt", bx, by, 0.8f, 0.8f, false))
+                                    val masonryMult = if (hasFortMasonry && targetBld.faction == Faction.PLAYER &&
+                                        (BuildingCatalog.isWallOrTower(targetBld.type) || BuildingCatalog.isKeep(targetBld.type))
+                                    ) 0.80f else 1.0f
+                                    val mitigated = (dealt * masonryMult).toInt().coerceAtLeast(2)
+                                    val newHp = targetBld.hp - mitigated
+                                    floats.add(FloatingText(nextFloatingId(), "-$mitigated", bx, by, 0.8f, 0.8f, false))
                                     if (newHp <= 0) buildingMap.remove(targetBld.id)
                                     else buildingMap[targetBld.id] = targetBld.copy(hp = newHp)
                                 }
@@ -306,8 +318,12 @@ object CombatSystem {
                 }
                 proj.targetBuildingId?.let { bid ->
                     buildingMap[bid]?.let { targetBld ->
-                        val newHp = targetBld.hp - proj.damage
-                        floats.add(FloatingText(nextFloatingId(), "-${proj.damage}", targetBld.x + 0.5f, targetBld.y + 0.5f, 0.8f, 0.8f, false))
+                        val masonryMult = if (hasFortMasonry && targetBld.faction == Faction.PLAYER &&
+                            (BuildingCatalog.isWallOrTower(targetBld.type) || BuildingCatalog.isKeep(targetBld.type))
+                        ) 0.80f else 1.0f
+                        val mitigated = (proj.damage * masonryMult).toInt().coerceAtLeast(2)
+                        val newHp = targetBld.hp - mitigated
+                        floats.add(FloatingText(nextFloatingId(), "-$mitigated", targetBld.x + 0.5f, targetBld.y + 0.5f, 0.8f, 0.8f, false))
                         if (newHp <= 0) buildingMap.remove(targetBld.id)
                         else buildingMap[targetBld.id] = targetBld.copy(hp = newHp)
                     }
@@ -328,6 +344,24 @@ object CombatSystem {
             enemiesKilled = enemiesKilled,
             playerKeepDestroyed = !playerKeepAlive,
             enemyKeepDestroyed = !enemyKeepAlive,
+        )
+    }
+
+    fun rankForXp(xp: Int): Int = when {
+        xp >= 140 -> 3
+        xp >= 75 -> 2
+        xp >= 30 -> 1
+        else -> 0
+    }
+
+    fun awardXp(unit: UnitEntity, amount: Int): UnitEntity {
+        val nextXp = (unit.xp + amount).coerceAtMost(999)
+        val nextRank = rankForXp(nextXp)
+        val moraleBoost = if (nextRank > unit.rank) 10 else if (amount >= 20) 3 else 0
+        return unit.copy(
+            xp = nextXp,
+            rank = nextRank,
+            morale = (unit.morale + moraleBoost).coerceIn(20, 100),
         )
     }
 }

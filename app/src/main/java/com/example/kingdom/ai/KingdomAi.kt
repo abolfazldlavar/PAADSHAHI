@@ -157,10 +157,10 @@ object KingdomAi {
     ): List<AnimalEntity> {
         val rng = Random(System.nanoTime())
         val size = GameConstants.MAP_SIZE
+        val wolves = animals.filter { it.type == AnimalType.WOLF }
+        val prey = animals.filter { it.type == AnimalType.SHEEP || it.type == AnimalType.DEER }
+
         return animals.map { a ->
-            val dx = a.targetX - a.x
-            val dy = a.targetY - a.y
-            val dist = hypot(dx, dy)
             val newPhase = a.animPhase + dt * (if (a.type == AnimalType.BIRD) 9f else 5f)
             val curX = a.x.toInt().coerceIn(0, size - 1)
             val curY = a.y.toInt().coerceIn(0, size - 1)
@@ -188,6 +188,43 @@ object KingdomAi {
                     )
                 }
             }
+
+            // Ecology: predator-prey steering (wolves chase nearby prey; deer/sheep flee nearby wolves)
+            var steerTargetX = a.targetX
+            var steerTargetY = a.targetY
+            var speedMult = 1.0f
+            if (a.type == AnimalType.WOLF) {
+                val nearestPrey = prey
+                    .minByOrNull { hypot(it.x - a.x, it.y - a.y) }
+                    ?.takeIf { hypot(it.x - a.x, it.y - a.y) in 0.4f..5.0f }
+                if (nearestPrey != null && !lineCrossesBlockedTerrain(a.x, a.y, nearestPrey.x, nearestPrey.y, tiles)) {
+                    steerTargetX = nearestPrey.x
+                    steerTargetY = nearestPrey.y
+                    speedMult = 1.25f
+                }
+            } else if (a.type == AnimalType.SHEEP || a.type == AnimalType.DEER) {
+                val nearestWolf = wolves
+                    .minByOrNull { hypot(it.x - a.x, it.y - a.y) }
+                    ?.takeIf { hypot(it.x - a.x, it.y - a.y) < 4.0f }
+                if (nearestWolf != null) {
+                    val awayX = a.x - nearestWolf.x
+                    val awayY = a.y - nearestWolf.y
+                    val awayLen = hypot(awayX, awayY).coerceAtLeast(0.05f)
+                    val fx = (a.x + (awayX / awayLen) * 3.0f).coerceIn(2.5f, size - 2.5f)
+                    val fy = (a.y + (awayY / awayLen) * 3.0f).coerceIn(2.5f, size - 2.5f)
+                    val ftx = fx.toInt().coerceIn(0, size - 1)
+                    val fty = fy.toInt().coerceIn(0, size - 1)
+                    if (tiles[fty][ftx].terrain.walkable && !lineCrossesBlockedTerrain(a.x, a.y, fx, fy, tiles)) {
+                        steerTargetX = fx
+                        steerTargetY = fy
+                        speedMult = 1.45f
+                    }
+                }
+            }
+
+            val dx = steerTargetX - a.x
+            val dy = steerTargetY - a.y
+            val dist = hypot(dx, dy)
             if (dist < 0.25f) {
                 if (a.waitTimer > 0f && a.type != AnimalType.BIRD) {
                     return@map a.copy(waitTimer = a.waitTimer - dt, animPhase = newPhase)
@@ -218,7 +255,7 @@ object KingdomAi {
                     a.copy(animPhase = newPhase, waitTimer = 0.8f)
                 }
             } else {
-                val step = a.speed * dt
+                val step = a.speed * speedMult * dt
                 val nextX = a.x + (dx / dist) * step
                 val nextY = a.y + (dy / dist) * step
                 val ntx = nextX.toInt().coerceIn(0, size - 1)
@@ -239,6 +276,8 @@ object KingdomAi {
                     a.copy(
                         x = nextX,
                         y = nextY,
+                        targetX = steerTargetX,
+                        targetY = steerTargetY,
                         facingLeft = dx < 0f,
                         animPhase = newPhase,
                     )
